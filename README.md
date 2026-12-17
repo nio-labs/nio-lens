@@ -1,24 +1,44 @@
 # NioLens
 
-Lightweight standalone desktop screen-to-AI overlay for **Nio** — 100% local & offline by default, with optional CLI Agent Bridges (`nio`, `agy`, `claude`, `codex`, `opencode`, `kilo`, `gemini`).
+<p align="center">
+  <strong>Lightweight Standalone Desktop Screen-to-AI Overlay</strong><br>
+  Built with Rust + Vue 3 + Tauri v2 + Shadcn-Vue · Local-First &amp; Offline-Ready
+</p>
 
-- **Shell:** Tauri v2 + Vue 3 + TypeScript + Shadcn-Vue (`Google Sans Code` + Heroicons)
-- **Backends:** `Mink S` (`~280 MB` + LoRAs), `Mink` (`~1.32 GB` + LoRAs), and installed CLI Agent Bridges (with AGY model picker)
-- **Features:** System tray + global hotkey (`Ctrl+Shift+L`), freeze-frame drag overlay, local OCR, Result Popup, **Continue in Chat** with SQLite history, and Push-to-Talk voice input (`Ctrl+Space`)
-- **Platforms:** Windows, macOS, Linux
+<p align="center">
+  <a href="https://github.com/nio-labs/nio-lens/actions/workflows/ci.yml"><img src="https://github.com/nio-labs/nio-lens/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
+  <a href="https://github.com/nio-labs/nio-lens/releases/latest"><img src="https://img.shields.io/github/v/release/nio-labs/nio-lens?style=flat-square" alt="Latest Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
+</p>
 
-## Installation
+---
+
+## Features
+
+- **Hotkey → Freeze-Frame Overlay (`Ctrl+Shift+L`):** Captures the monitor under your cursor immediately so hover menus and tooltips stay frozen while you drag-select.
+- **Watch Mode (`v0.3.3+`):** Select any terminal, test runner, or log region and click **Watch** — polls pixels locally every 2s (zero LLM calls until pixels/text change) and auto-diagnoses errors.
+- **Local Models (`Mink S` & `Mink`):** Auto-downloads `Mink S` (`~280 MB` + LoRAs) or `Mink` (`~1.32 GB` + LoRAs) into `~/.nioxs/models`, with managed `nioxs` auto-spawn and idle-unload.
+- **CLI Agent Bridges:** Auto-detects installed `nio`, `agy` (with model picker), `claude`, `codex`, `opencode`, `kilo`, and `gemini` CLIs — zero API-key setup required.
+- **Zero-LLM Screen Utilities:** Instant **Copy OCR**, **Copy Image**, native **Save As**, plus drag-and-drop / `Ctrl+V` image loading.
+- **Persistent Chat & History:** **Continue in Chat** into a collapsible `NioCM`-style workspace with SQLite history, rich Markdown + 1-click code copy, **Pin**, and Push-to-Talk voice (`Ctrl+Space`).
+
+---
+
+## Supported Platforms
+
+| OS | Installers | One-Line Install |
+|---|---|---|
+| **macOS** (Apple Silicon) | `.dmg`, `.app.tar.gz` | `curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.sh \| bash` |
+| **Linux** (`x86_64`) | `.deb`, `.AppImage`, `.rpm` | `curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.sh \| bash` |
+| **Windows** (`x86_64`) | `.msi`, `.exe` | `irm https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.ps1 \| iex` |
+
+Or launch via `npx`:
 
 ```bash
-# macOS & Linux
-curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.sh | bash
-
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.ps1 | iex
-
-# Or via npx
 npx @nio-labs/nio-lens
 ```
+
+---
 
 ## Development
 
