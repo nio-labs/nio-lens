@@ -60,6 +60,8 @@ const asking = ref(false);
 const answer = ref("");
 const sessionId = ref<string | null>(null);
 const statusNote = ref<string | null>(null);
+const needsModelDownload = ref<"mink-s" | "mink" | null>(null);
+const downloadingModel = ref(false);
 const activeRequestId = ref<string | null>(null);
 
 let unlistenFrame: UnlistenFn | null = null;
@@ -94,6 +96,7 @@ function resetSelection() {
   answer.value = "";
   sessionId.value = null;
   statusNote.value = null;
+  needsModelDownload.value = null;
   asking.value = false;
   activeRequestId.value = null;
 }
@@ -190,10 +193,31 @@ async function handleAsk(customPrompt?: string) {
       answer.value = res.answer;
     }
     statusNote.value = null;
+    needsModelDownload.value = null;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    statusNote.value = msg;
+    if (msg.includes("127.0.0.1:7460") && (model.value === "mink-s" || model.value === "mink")) {
+      needsModelDownload.value = model.value;
+    }
+  } finally {
+    asking.value = false;
+  }
+}
+
+async function handleQuickDownload() {
+  if (!needsModelDownload.value || downloadingModel.value) return;
+  downloadingModel.value = true;
+  const target = needsModelDownload.value;
+  statusNote.value = `Downloading ${target}...`;
+  try {
+    await invoke("download_model", { modelId: target });
+    needsModelDownload.value = null;
+    statusNote.value = `${target} downloaded. Ensure nioxs is running on :7460 and retry.`;
   } catch (err) {
     statusNote.value = err instanceof Error ? err.message : String(err);
   } finally {
-    asking.value = false;
+    downloadingModel.value = false;
   }
 }
 
@@ -381,6 +405,19 @@ onUnmounted(() => {
       </div>
 
       <p v-if="statusNote" class="text-[11px] text-muted-foreground">{{ statusNote }}</p>
+
+      <div v-if="needsModelDownload" class="flex items-center justify-between gap-2 rounded-md border bg-background/80 px-2.5 py-2 text-[11px]">
+        <span class="text-muted-foreground">Need {{ needsModelDownload }} locally?</span>
+        <button
+          type="button"
+          :disabled="downloadingModel"
+          @click="handleQuickDownload"
+          class="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-primary-foreground font-medium hover:opacity-90 disabled:opacity-60"
+        >
+          <ArrowDownTrayIcon class="h-3 w-3" />
+          {{ downloadingModel ? "Downloading..." : `Download ${needsModelDownload}` }}
+        </button>
+      </div>
 
       <div
         v-if="answer"

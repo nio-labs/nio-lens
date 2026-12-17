@@ -93,6 +93,8 @@ const activeRequestId = ref<string | null>(null);
 
 const downloadingModel = ref<string | null>(null);
 const progress = ref<DownloadProgress | null>(null);
+const showModelModal = ref(false);
+const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
@@ -168,6 +170,17 @@ async function handleSendFollowUp() {
   const q = followUpPrompt.value.trim();
   if (!q || !activeSessionId.value || sending.value) return;
 
+  if (chatModel.value === "mink-s" && status.value && !status.value.cache.minkSReady) {
+    modalTargetModel.value = "mink-s";
+    showModelModal.value = true;
+    return;
+  }
+  if (chatModel.value === "mink" && status.value && !status.value.cache.minkReady) {
+    modalTargetModel.value = "mink";
+    showModelModal.value = true;
+    return;
+  }
+
   const sid = activeSessionId.value;
   const requestId = `${Date.now()}`;
   activeRequestId.value = requestId;
@@ -192,7 +205,12 @@ async function handleSendFollowUp() {
     });
     messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: sid });
   } catch (err) {
-    notice.value = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error ? err.message : String(err);
+    notice.value = msg;
+    if (msg.includes("127.0.0.1:7460") && (chatModel.value === "mink-s" || chatModel.value === "mink")) {
+      modalTargetModel.value = chatModel.value;
+      showModelModal.value = true;
+    }
   } finally {
     sending.value = false;
     streamingAnswer.value = "";
@@ -570,5 +588,67 @@ onUnmounted(() => {
         {{ notice }}
       </div>
     </main>
+
+    <div
+      v-if="showModelModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      @click.self="showModelModal = false"
+    >
+      <div class="w-full max-w-md rounded-lg border bg-card p-5 shadow-2xl space-y-4">
+        <div class="space-y-1">
+          <h3 class="text-sm font-semibold">
+            {{
+              (modalTargetModel === "mink-s" ? status?.cache.minkSReady : status?.cache.minkReady)
+                ? "Start Local NioXS Gateway"
+                : `Download ${modalTargetModel === "mink" ? "Mink Web Scout" : "Mink S"}`
+            }}
+          </h3>
+          <p class="text-xs text-muted-foreground leading-relaxed">
+            <template
+              v-if="!(modalTargetModel === 'mink-s' ? status?.cache.minkSReady : status?.cache.minkReady)"
+            >
+              <b>{{ modalTargetModel === "mink" ? "Mink Web Scout" : "Mink S" }}</b> is not in your
+              local cache yet. Download it to <code class="text-foreground">~/.nioxs/models</code>,
+              or switch to an installed CLI agent.
+            </template>
+            <template v-else>
+              The model is downloaded, but the local NioXS gateway (<code class="text-foreground">127.0.0.1:7460</code>)
+              is not running. Start <code class="text-foreground">nioxs serve</code> in a terminal, or
+              switch to an installed CLI agent.
+            </template>
+          </p>
+        </div>
+
+        <div v-if="downloadingModel && downloadPercent !== null" class="space-y-1.5">
+          <div class="flex justify-between text-[11px] text-muted-foreground">
+            <span>Downloading {{ downloadingModel }}...</span>
+            <span>{{ downloadPercent }}%</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+            <div class="h-full bg-primary transition-all" :style="{ width: `${downloadPercent}%` }" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            @click="showModelModal = false"
+            class="h-8 rounded-md border px-3 text-xs hover:bg-secondary"
+          >
+            Close
+          </button>
+          <button
+            v-if="!(modalTargetModel === 'mink-s' ? status?.cache.minkSReady : status?.cache.minkReady)"
+            type="button"
+            :disabled="downloadingModel !== null"
+            @click="handleDownload(modalTargetModel)"
+            class="h-8 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+          >
+            <ArrowDownTrayIcon class="h-3.5 w-3.5" />
+            Download {{ modalTargetModel === "mink" ? "Mink (~380 MB)" : "Mink S (~319 MB)" }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
