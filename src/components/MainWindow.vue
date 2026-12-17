@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -106,6 +106,7 @@ const activeSessionId = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
 
 const followUpPrompt = ref("");
+const chatScrollRef = ref<HTMLElement | null>(null);
 const chatModel = ref<string>("mink-s");
 const chatAgyModel = ref<string>("");
 const agyModels = ref<AgyModelOption[]>([]);
@@ -213,6 +214,21 @@ async function refreshAll() {
     messages.value = [];
   }
 }
+
+function scrollChatToBottom() {
+  void nextTick(() => {
+    if (chatScrollRef.value) {
+      chatScrollRef.value.scrollTop = chatScrollRef.value.scrollHeight;
+    }
+  });
+}
+
+watch(
+  () => [messages.value.length, streamingAnswer.value],
+  () => {
+    scrollChatToBottom();
+  }
+);
 
 async function selectSession(id: string) {
   activeSessionId.value = id;
@@ -638,7 +654,7 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div class="flex-1 overflow-y-auto p-4 space-y-3">
+          <div ref="chatScrollRef" class="flex-1 overflow-y-auto p-4 space-y-3">
             <div
               v-for="msg in messages"
               :key="msg.id"

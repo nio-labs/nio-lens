@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -64,6 +64,7 @@ const startPt = ref<{ x: number; y: number } | null>(null);
 const box = ref<Box | null>(null);
 
 const prompt = ref("");
+const promptInputRef = ref<HTMLInputElement | null>(null);
 const model = ref<string>("mink-s");
 const agyModel = ref<string>("");
 const agyModels = ref<AgyModelOption[]>([]);
@@ -151,6 +152,8 @@ function onPointerUp() {
   dragging.value = false;
   if (!hasSelection.value) {
     box.value = null;
+  } else {
+    void nextTick(() => promptInputRef.value?.focus());
   }
 }
 
@@ -464,6 +467,7 @@ onUnmounted(() => {
 
       <form class="flex items-center gap-1.5" @submit.prevent="handleAsk()">
         <input
+          ref="promptInputRef"
           v-model="prompt"
           type="text"
           :placeholder="model === 'mink' ? 'Ask Mink...' : 'Ask about this selection...'"
