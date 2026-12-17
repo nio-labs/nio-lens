@@ -274,7 +274,31 @@ async function handleSaveSettings() {
   }
 }
 
+function matchesConfiguredHotkey(e: KeyboardEvent, hotkey: string): boolean {
+  switch (hotkey) {
+    case "Ctrl+Shift+L":
+      return e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyL";
+    case "Alt+Shift+Space":
+      return e.altKey && e.shiftKey && !e.ctrlKey && e.code === "Space";
+    case "Ctrl+Shift+Space":
+      return e.ctrlKey && e.shiftKey && !e.altKey && e.code === "Space";
+    case "Ctrl+Alt+L":
+      return e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyL";
+    default:
+      return false;
+  }
+}
+
+function onWindowKeyDown(e: KeyboardEvent) {
+  const activeHotkey = status.value?.settings.hotkey ?? "Ctrl+Shift+L";
+  if (matchesConfiguredHotkey(e, activeHotkey)) {
+    e.preventDefault();
+    void handleCaptureNow();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener("keydown", onWindowKeyDown);
   unlistenProgress = await listen<DownloadProgress>("niolens://download-progress", (e) => {
     progress.value = e.payload;
   });
@@ -302,6 +326,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener("keydown", onWindowKeyDown);
   unlistenProgress?.();
   unlistenSessions?.();
   unlistenOpenSession?.();
