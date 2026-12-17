@@ -8,6 +8,8 @@ import {
   CameraIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
+  ChevronDoubleLeftIcon,
+  ChevronDoubleRightIcon,
   Cog6ToothIcon,
   EyeIcon,
   MicrophoneIcon,
@@ -118,6 +120,32 @@ const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
 const confirmDeleteId = ref<string | null>(null);
 const confirmClearAll = ref(false);
 const watchStatus = ref<WatchStatus | null>(null);
+const isSidebarCollapsed = ref(localStorage.getItem("niolens_sidebar_collapsed") === "true");
+const sidebarWidth = ref(
+  Math.min(420, Math.max(180, Number(localStorage.getItem("niolens_sidebar_width")) || 256))
+);
+const isResizingSidebar = ref(false);
+
+function toggleSidebar() {
+  isSidebarCollapsed.value = !isSidebarCollapsed.value;
+  localStorage.setItem("niolens_sidebar_collapsed", String(isSidebarCollapsed.value));
+}
+
+function startSidebarResize(e: PointerEvent) {
+  e.preventDefault();
+  isResizingSidebar.value = true;
+  const onMove = (ev: PointerEvent) => {
+    sidebarWidth.value = Math.min(420, Math.max(180, ev.clientX));
+  };
+  const onUp = () => {
+    isResizingSidebar.value = false;
+    localStorage.setItem("niolens_sidebar_width", String(sidebarWidth.value));
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
@@ -397,14 +425,36 @@ onUnmounted(() => {
 
 <template>
   <div class="h-screen flex bg-background text-foreground overflow-hidden">
-    <aside class="w-64 border-r bg-card/60 flex flex-col">
-      <div class="p-3.5 border-b space-y-3">
-        <div class="flex items-center justify-between">
+    <aside
+      :style="isSidebarCollapsed ? undefined : { width: `${sidebarWidth}px` }"
+      :class="[
+        'relative border-r border-border bg-card/60 flex flex-col justify-between select-none shrink-0',
+        isResizingSidebar ? '' : 'transition-all duration-300',
+        isSidebarCollapsed ? 'w-12 items-center' : '',
+      ]"
+    >
+      <div
+        v-if="!isSidebarCollapsed"
+        @pointerdown="startSidebarResize"
+        title="Drag to resize sidebar"
+        class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize z-20 hover:bg-primary/40 active:bg-primary/60 transition-colors"
+      />
+
+      <div
+        :class="[
+          'border-b w-full space-y-3 shrink-0',
+          isSidebarCollapsed ? 'p-2 flex flex-col items-center' : 'p-3.5',
+        ]"
+      >
+        <div class="flex items-center justify-between w-full" :class="isSidebarCollapsed ? 'justify-center' : ''">
           <div class="flex items-center gap-2">
-            <img src="/logo.svg" alt="NioLens" class="h-7 w-7 rounded-md" />
-            <span class="font-semibold text-sm">NioLens</span>
+            <img src="/logo.svg" alt="NioLens" class="h-7 w-7 rounded-md shrink-0" />
+            <span v-if="!isSidebarCollapsed" class="font-semibold text-sm">NioLens</span>
           </div>
-          <span v-if="status" class="text-[11px] font-mono text-muted-foreground">
+          <span
+            v-if="status && !isSidebarCollapsed"
+            class="text-[11px] font-mono text-muted-foreground"
+          >
             v{{ status.version }}
           </span>
         </div>
@@ -412,33 +462,52 @@ onUnmounted(() => {
         <button
           type="button"
           @click="handleCaptureNow"
-          class="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+          :title="`Capture (${status?.settings.hotkey ?? 'Ctrl+Shift+L'})`"
+          :class="[
+            'inline-flex items-center justify-center rounded-md bg-primary text-xs font-medium text-primary-foreground hover:opacity-90',
+            isSidebarCollapsed ? 'h-8 w-8 p-0' : 'w-full gap-1.5 px-3 py-1.5',
+          ]"
         >
-          <CameraIcon class="h-3.5 w-3.5" />
-          Capture ({{ status?.settings.hotkey ?? "Ctrl+Shift+L" }})
+          <CameraIcon class="h-3.5 w-3.5 shrink-0" />
+          <span v-if="!isSidebarCollapsed">Capture ({{ status?.settings.hotkey ?? "Ctrl+Shift+L" }})</span>
         </button>
 
-        <div class="grid grid-cols-2 gap-1 rounded-md bg-secondary/60 p-0.5 text-xs">
+        <div
+          :class="[
+            'rounded-md bg-secondary/60 p-0.5 text-xs w-full',
+            isSidebarCollapsed ? 'flex flex-col gap-1 items-center' : 'grid grid-cols-2 gap-1',
+          ]"
+        >
           <button
             type="button"
+            title="Chat"
             @click="activeTab = 'chat'"
-            class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
-            :class="activeTab === 'chat' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+            :class="[
+              'inline-flex items-center justify-center rounded transition',
+              isSidebarCollapsed ? 'h-7 w-7' : 'gap-1 py-1',
+              activeTab === 'chat' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground',
+            ]"
           >
-            <ChatBubbleLeftRightIcon class="h-3 w-3" /> Chat
+            <ChatBubbleLeftRightIcon class="h-3.5 w-3.5" />
+            <span v-if="!isSidebarCollapsed">Chat</span>
           </button>
           <button
             type="button"
+            title="Settings"
             @click="activeTab = 'settings'"
-            class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
-            :class="activeTab === 'settings' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+            :class="[
+              'inline-flex items-center justify-center rounded transition',
+              isSidebarCollapsed ? 'h-7 w-7' : 'gap-1 py-1',
+              activeTab === 'settings' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground',
+            ]"
           >
-            <Cog6ToothIcon class="h-3 w-3" /> Settings
+            <Cog6ToothIcon class="h-3.5 w-3.5" />
+            <span v-if="!isSidebarCollapsed">Settings</span>
           </button>
         </div>
       </div>
 
-      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+      <div v-if="!isSidebarCollapsed" class="flex-1 overflow-y-auto p-2 space-y-1 w-full">
         <div class="flex items-center justify-between px-2 py-1">
           <p class="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Capture History
@@ -484,6 +553,28 @@ onUnmounted(() => {
             <TrashIcon v-else class="h-3 w-3" />
           </button>
         </div>
+      </div>
+
+      <div
+        :class="[
+          'shrink-0 border-t border-border p-2 w-full',
+          isSidebarCollapsed ? 'flex justify-center' : '',
+        ]"
+      >
+        <button
+          type="button"
+          @click="toggleSidebar"
+          :title="isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :class="
+            isSidebarCollapsed
+              ? 'h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground'
+              : 'h-7 w-full inline-flex items-center justify-start gap-2 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground'
+          "
+        >
+          <ChevronDoubleRightIcon v-if="isSidebarCollapsed" class="h-3.5 w-3.5" />
+          <ChevronDoubleLeftIcon v-else class="h-3.5 w-3.5" />
+          <span v-if="!isSidebarCollapsed">Collapse sidebar</span>
+        </button>
       </div>
     </aside>
 
