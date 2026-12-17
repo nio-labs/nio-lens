@@ -1,0 +1,10 @@
+<svg width="2042" height="2042" viewBox="0 0 2042 2042" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="2042" height="2042" rx="300" fill="#008080"/>
+  <!-- Lens / Capture Viewfinder Brackets -->
+  <path d="M520 790V560C520 538 538 520 560 520H790" stroke="white" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M1252 520H1482C1504 520 1522 538 1522 560V790" stroke="white" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M1522 1252V1482C1522 1504 1504 1522 1482 1522H1252" stroke="white" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M790 1522H560C538 1522 520 1504 520 1482V1252" stroke="white" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Signature Nio Center Dot -->
+  <circle cx="1021" cy="1021" r="165" fill="white"/>
+</svg>

@@ -11,7 +11,6 @@ import {
   Cog6ToothIcon,
   GlobeAltIcon,
   PaperAirplaneIcon,
-  SparklesIcon,
   TrashIcon,
 } from "@heroicons/vue/24/outline";
 
@@ -261,9 +260,7 @@ onUnmounted(() => {
       <div class="p-3.5 border-b space-y-3">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <div class="h-7 w-7 rounded-md bg-primary/15 text-primary flex items-center justify-center">
-              <SparklesIcon class="h-4 w-4" />
-            </div>
+            <img src="/logo.svg" alt="NioLens" class="h-7 w-7 rounded-md" />
             <span class="font-semibold text-sm">NioLens</span>
           </div>
           <span v-if="status" class="text-[11px] font-mono text-muted-foreground">
@@ -399,7 +396,7 @@ onUnmounted(() => {
         </div>
 
         <div v-else class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
-          <SparklesIcon class="h-8 w-8 text-primary/70" />
+          <img src="/logo.svg" alt="NioLens" class="h-10 w-10 rounded-lg opacity-90" />
           <div class="space-y-1">
             <h2 class="text-sm font-medium">Ready to capture</h2>
             <p class="text-xs text-muted-foreground max-w-xs">
