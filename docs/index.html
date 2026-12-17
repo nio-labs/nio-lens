@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NioLens — Open-Source Screen-to-AI Overlay</title>
+    <meta
+      name="description"
+      content="Open-source desktop screen-to-AI overlay with Watch Mode, local OCR, Mink S/Mink, and CLI Agent Bridges (AGY, Claude, Codex, OpenCode, Nio)."
+    />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #09090b;
+        --card: #111114;
+        --border: #27272a;
+        --fg: #fafafa;
+        --muted: #a1a1aa;
+        --accent: #34d399;
+        --teal: #008080;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: "Google Sans Code", ui-monospace, SFMono-Regular, monospace;
+        background: var(--bg);
+        color: var(--fg);
+        line-height: 1.6;
+      }
+      .wrap {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 48px 20px 80px;
+      }
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 16px;
+        margin-bottom: 48px;
+      }
+      .logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 14px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 2rem;
+        letter-spacing: -0.02em;
+      }
+      .sub {
+        margin: 0;
+        max-width: 640px;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+        margin-top: 8px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid var(--border);
+        color: var(--fg);
+        background: var(--card);
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: #09090b;
+        border-color: var(--accent);
+      }
+      .btn:hover {
+        opacity: 0.9;
+      }
+      .install-box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 36px;
+      }
+      .install-box h2 {
+        margin: 0 0 12px;
+        font-size: 0.95rem;
+      }
+      pre {
+        margin: 8px 0;
+        padding: 12px;
+        background: #050507;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow-x: auto;
+        font-size: 0.8rem;
+        color: #e4e4e7;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 0.95rem;
+        color: var(--accent);
+      }
+      .card p {
+        margin: 0;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      footer {
+        margin-top: 56px;
+        text-align: center;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      footer a {
+        color: var(--fg);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="hero">
+        <img class="logo" src="favicon.svg" alt="NioLens" />
+        <h1>NioLens</h1>
+        <p class="sub">
+          Open-source, local-first desktop screen-to-AI overlay built with Rust, Vue 3, and Tauri v2.
+          Freeze any region, watch logs for errors, or bridge straight to your installed AI coding CLIs.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/nio-labs/nio-lens/releases/latest">
+            Download Latest Release
+          </a>
+          <a class="btn" href="https://github.com/nio-labs/nio-lens">
+            View on GitHub
+          </a>
+        </div>
+      </section>
+
+      <section class="install-box">
+        <h2>Quick Install</h2>
+        <pre># macOS &amp; Linux
+curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.sh | bash
+
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.ps1 | iex
+
+# Or via npx
+npx @nio-labs/nio-lens</pre>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h3>Freeze-Frame Overlay</h3>
+          <p>
+            Press <code>Ctrl+Shift+L</code> to freeze the monitor under your cursor so dropdowns and
+            tooltips stay intact while you drag-select.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Watch Mode</h3>
+          <p>
+            Pin any terminal, CI runner, or log region. Polls pixels locally every 2s and
+            auto-diagnoses errors only when something changes.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Local Models &amp; Agent Bridges</h3>
+          <p>
+            Runs <code>Mink S</code> &amp; <code>Mink</code> locally via <code>nioxs</code>, or bridges
+            to installed <code>AGY</code>, <code>Claude</code>, <code>Codex</code>, <code>OpenCode</code>,
+            <code>Kilo</code>, <code>Nio</code>, and <code>Gemini</code> CLIs.
+          </p>
+        </article>
+        <article class="card">
+          <h3>OCR, Chat &amp; Voice</h3>
+          <p>
+            Instant <strong>Copy OCR</strong>, native <strong>Save As</strong>, SQLite chat history
+            with rich Markdown code copy, and Push-to-Talk (<code>Ctrl+Space</code>).
+          </p>
+        </article>
+      </section>
+
+      <footer>
+        MIT License · <a href="https://github.com/nio-labs">Nio Labs</a>
+      </footer>
+    </main>
+  </body>
+</html>

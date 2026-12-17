@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://nio-labs.github.io/nio-lens/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-10b981?style=flat-square" alt="GitHub Pages"></a>
   <a href="https://github.com/nio-labs/nio-lens/actions/workflows/ci.yml"><img src="https://github.com/nio-labs/nio-lens/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="https://github.com/nio-labs/nio-lens/releases/latest"><img src="https://img.shields.io/github/v/release/nio-labs/nio-lens?style=flat-square" alt="Latest Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
