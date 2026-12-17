@@ -774,15 +774,13 @@ onUnmounted(() => {
               class="h-12 w-20 rounded border object-cover bg-black"
             />
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
-                <span
-                  v-if="activeSession.createdAt"
-                  class="shrink-0 text-[10px] text-muted-foreground"
-                >
-                  {{ formatFullTimestamp(activeSession.createdAt) }}
-                </span>
-              </div>
+              <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
+              <p
+                v-if="activeSession.createdAt"
+                class="text-[11px] text-muted-foreground"
+              >
+                {{ formatFullTimestamp(activeSession.createdAt) }}
+              </p>
               <p v-if="activeSession.ocrText" class="text-[11px] text-muted-foreground truncate">
                 OCR: {{ activeSession.ocrText }}
               </p>
