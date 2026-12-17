@@ -3,6 +3,7 @@ mod capture;
 mod nioxs;
 mod ocr;
 mod storage;
+mod watcher;
 
 use agents::{AgentInfo, AgyModelOption};
 use capture::{
@@ -21,6 +22,7 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use watcher::{WatchAlert, WatchConfig, WatchStatus, WatcherState};
 
 struct ActiveHotkeyState {
     shortcut: Mutex<Shortcut>,
@@ -504,6 +506,244 @@ fn update_settings(
     Ok(settings)
 }
 
+#[tauri::command]
+fn get_watch_status(watcher: State<'_, WatcherState>) -> Result<WatchStatus, String> {
+    watch_status_from(&watcher)
+}
+
+fn watch_status_from(watcher: &WatcherState) -> Result<WatchStatus, String> {
+    let guard = watcher
+        .active
+        .lock()
+        .map_err(|_| "Watcher lock poisoned".to_string())?;
+    Ok(match guard.as_ref() {
+        Some(cfg) => WatchStatus {
+            active: true,
+            width: cfg.rect.width,
+            height: cfg.rect.height,
+            model: cfg.model.clone(),
+            errors_only: cfg.errors_only,
+        },
+        None => WatchStatus {
+            active: false,
+            width: 0,
+            height: 0,
+            model: String::new(),
+            errors_only: true,
+        },
+    })
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn start_watch(
+    app: AppHandle,
+    watcher: State<'_, WatcherState>,
+    freeze: State<'_, FreezeFrameState>,
+    storage: State<'_, StorageState>,
+    rect: CropRect,
+    model: Option<String>,
+    agent_model: Option<String>,
+    errors_only: Option<bool>,
+) -> Result<WatchStatus, String> {
+    let settings = storage.get_settings()?;
+    let active_model = match model {
+        Some(m) if !m.is_empty() => m,
+        _ => settings.default_model,
+    };
+    let effective_agent_model = agent_model.or(settings.agy_model);
+
+    {
+        let mut guard = watcher
+            .active
+            .lock()
+            .map_err(|_| "Watcher lock poisoned".to_string())?;
+        *guard = Some(WatchConfig {
+            rect,
+            model: active_model,
+            agent_model: effective_agent_model,
+            errors_only: errors_only.unwrap_or(true),
+            last_pixel_hash: 0,
+            last_ocr_text: String::new(),
+            last_diagnosed_ocr: String::new(),
+        });
+    }
+
+    if let Ok(mut fguard) = freeze.frame.lock() {
+        *fguard = None;
+    }
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+
+    let st = watch_status_from(&watcher)?;
+    let _ = app.emit("niolens://watch-status", &st);
+    Ok(st)
+}
+
+#[tauri::command]
+fn stop_watch(app: AppHandle, watcher: State<'_, WatcherState>) -> Result<WatchStatus, String> {
+    {
+        let mut guard = watcher
+            .active
+            .lock()
+            .map_err(|_| "Watcher lock poisoned".to_string())?;
+        *guard = None;
+    }
+    let st = watch_status_from(&watcher)?;
+    let _ = app.emit("niolens://watch-status", &st);
+    Ok(st)
+}
+
+#[tauri::command]
+fn set_watch_errors_only(
+    app: AppHandle,
+    watcher: State<'_, WatcherState>,
+    errors_only: bool,
+) -> Result<WatchStatus, String> {
+    {
+        let mut guard = watcher
+            .active
+            .lock()
+            .map_err(|_| "Watcher lock poisoned".to_string())?;
+        if let Some(cfg) = guard.as_mut() {
+            cfg.errors_only = errors_only;
+        }
+    }
+    let st = watch_status_from(&watcher)?;
+    let _ = app.emit("niolens://watch-status", &st);
+    Ok(st)
+}
+
+async fn run_watch_tick(app: &AppHandle) {
+    let cfg_opt = app
+        .state::<WatcherState>()
+        .active
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+    let Some(cfg) = cfg_opt else {
+        return;
+    };
+
+    let Ok(frame) = capture_monitor_near(None) else {
+        return;
+    };
+    let Ok(cropped) = crop_region(&frame, cfg.rect) else {
+        return;
+    };
+    let pixel_hash = watcher::hash_bytes(cropped.as_raw());
+    if pixel_hash == cfg.last_pixel_hash {
+        return;
+    }
+
+    let Ok(png) = encode_png(&cropped) else {
+        return;
+    };
+    let ocr_text = ocr::extract_text_from_png(&png).await.unwrap_or_default();
+
+    let should_diagnose = {
+        let state = app.state::<WatcherState>();
+        let Ok(mut guard) = state.active.lock() else {
+            return;
+        };
+        let Some(active) = guard.as_mut() else {
+            return;
+        };
+        active.last_pixel_hash = pixel_hash;
+        if ocr_text.trim().is_empty() || ocr_text == active.last_ocr_text {
+            false
+        } else {
+            active.last_ocr_text = ocr_text.clone();
+            let passes_filter = !active.errors_only || watcher::looks_like_error(&ocr_text);
+            if passes_filter && ocr_text != active.last_diagnosed_ocr {
+                active.last_diagnosed_ocr = ocr_text.clone();
+                true
+            } else {
+                false
+            }
+        }
+    };
+
+    if !should_diagnose {
+        return;
+    }
+
+    let request_id = format!(
+        "watch-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    let prompt =
+        "Watched region changed. Diagnose any error or issue shown and suggest a concise fix.";
+
+    let answer_res = if let Some(agent_id) = cfg.model.strip_prefix("agent:") {
+        agents::run_agent_stream(
+            app,
+            &request_id,
+            agent_id,
+            prompt,
+            &ocr_text,
+            Some(&png),
+            cfg.agent_model.as_deref(),
+        )
+        .await
+    } else {
+        let managed = app.state::<ManagedNioxsState>();
+        if nioxs::ensure_nioxs_running(&managed).await.is_err() {
+            return;
+        }
+        nioxs::chat_stream(
+            app,
+            &request_id,
+            &cfg.model,
+            vec![OutgoingMessage {
+                role: "user".to_string(),
+                content: format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\n{prompt}"),
+            }],
+        )
+        .await
+    };
+
+    let Ok(answer) = answer_res else {
+        return;
+    };
+
+    let session_id = format!("w-{}", request_id);
+    let snippet: String = ocr_text
+        .lines()
+        .next()
+        .unwrap_or("Watched alert")
+        .chars()
+        .take(36)
+        .collect();
+    let title = format!("[Watch] {snippet}");
+    let thumb = to_data_url(&cropped).ok();
+    let storage = app.state::<StorageState>();
+    if storage
+        .create_session(&session_id, &title, &cfg.model, &ocr_text, thumb.as_deref())
+        .is_ok()
+    {
+        let _ = storage.append_message(&session_id, "user", prompt);
+        let _ = storage.append_message(&session_id, "assistant", &answer);
+        let _ = app.emit("niolens://sessions-updated", ());
+        let _ = app.emit(
+            "niolens://watch-alert",
+            WatchAlert {
+                session_id: session_id.clone(),
+                summary: title,
+            },
+        );
+        let _ = app.emit("niolens://open-session", session_id);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let storage = StorageState::open(&default_db_path()).expect("failed to open NioLens database");
@@ -514,6 +754,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(FreezeFrameState::default())
         .manage(ManagedNioxsState::default())
+        .manage(WatcherState::default())
         .manage(storage)
         .manage(ActiveHotkeyState {
             shortcut: Mutex::new(initial_shortcut),
@@ -590,6 +831,14 @@ pub fn run() {
                     nioxs::reap_if_idle(&managed, idle_mins);
                 }
             });
+            let watch_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(2));
+                loop {
+                    ticker.tick().await;
+                    run_watch_tick(&watch_handle).await;
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -614,6 +863,10 @@ pub fn run() {
             send_chat_message,
             get_settings,
             update_settings,
+            get_watch_status,
+            start_watch,
+            stop_watch,
+            set_watch_errors_only,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NioLens");

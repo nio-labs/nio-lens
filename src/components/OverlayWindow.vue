@@ -9,6 +9,7 @@ import {
   ChatBubbleLeftRightIcon,
   DocumentDuplicateIcon,
   DocumentTextIcon,
+  EyeIcon,
   MicrophoneIcon,
   PaperAirplaneIcon,
   PhotoIcon,
@@ -192,6 +193,22 @@ async function handleSaveImage() {
   try {
     const saved = await invoke<string | null>("save_selection_image", { rect });
     statusNote.value = saved ? `Saved to ${saved}` : "Save cancelled";
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleWatchRegion() {
+  const rect = toPhysicalCropRect();
+  if (!rect) return;
+  try {
+    await invoke("start_watch", {
+      rect,
+      model: model.value,
+      agentModel: model.value === "agent:agy" && agyModel.value ? agyModel.value : null,
+      errorsOnly: true,
+    });
+    resetSelection();
   } catch (err) {
     statusNote.value = err instanceof Error ? err.message : String(err);
   }
@@ -494,6 +511,14 @@ onUnmounted(() => {
             class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
           >
             <ArrowDownTrayIcon class="h-3 w-3" /> Save
+          </button>
+          <button
+            type="button"
+            title="Watch this region for errors and auto-diagnose"
+            @click="handleWatchRegion"
+            class="inline-flex items-center gap-1 rounded border border-primary/50 text-primary px-2 py-1 hover:bg-primary/10"
+          >
+            <EyeIcon class="h-3 w-3" /> Watch
           </button>
         </div>
 

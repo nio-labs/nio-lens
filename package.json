@@ -1,6 +1,6 @@
 {
   "name": "@nio-labs/nio-lens",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "NioLens — Lightweight desktop screen-to-AI overlay powered by Mink S, Mink & CLI Agent Bridges",
   "license": "MIT",
   "type": "module",

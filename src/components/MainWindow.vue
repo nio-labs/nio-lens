@@ -9,6 +9,7 @@ import {
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   Cog6ToothIcon,
+  EyeIcon,
   MicrophoneIcon,
   PaperAirplaneIcon,
   PhotoIcon,
@@ -81,6 +82,14 @@ interface StreamToken {
   done: boolean;
 }
 
+interface WatchStatus {
+  active: boolean;
+  width: number;
+  height: number;
+  model: string;
+  errorsOnly: boolean;
+}
+
 const HOTKEY_PRESETS = [
   "Ctrl+Shift+L",
   "Alt+Shift+Space",
@@ -108,6 +117,7 @@ const showModelModal = ref(false);
 const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
 const confirmDeleteId = ref<string | null>(null);
 const confirmClearAll = ref(false);
+const watchStatus = ref<WatchStatus | null>(null);
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
@@ -128,6 +138,7 @@ let unlistenProgress: UnlistenFn | null = null;
 let unlistenSessions: UnlistenFn | null = null;
 let unlistenOpenSession: UnlistenFn | null = null;
 let unlistenToken: UnlistenFn | null = null;
+let unlistenWatchStatus: UnlistenFn | null = null;
 
 const activeSession = computed(
   () => sessions.value.find((s) => s.id === activeSessionId.value) ?? null
@@ -146,11 +157,13 @@ const downloadPercent = computed(() => {
 });
 
 async function refreshAll() {
-  const [st, list] = await Promise.all([
+  const [st, list, ws] = await Promise.all([
     invoke<AppStatus>("niolens_status"),
     invoke<SessionSummary[]>("list_sessions"),
+    invoke<WatchStatus>("get_watch_status"),
   ]);
   status.value = st;
+  watchStatus.value = ws;
   settingsForm.value = { ...st.settings };
   if (st.settings.agyModel) {
     chatAgyModel.value = st.settings.agyModel;
@@ -293,6 +306,17 @@ async function handleDownload(modelId: "mink-s" | "mink") {
   }
 }
 
+async function handleStopWatch() {
+  watchStatus.value = await invoke<WatchStatus>("stop_watch");
+}
+
+async function handleToggleWatchErrorsOnly() {
+  if (!watchStatus.value) return;
+  watchStatus.value = await invoke<WatchStatus>("set_watch_errors_only", {
+    errorsOnly: !watchStatus.value.errorsOnly,
+  });
+}
+
 async function handleSaveSettings() {
   notice.value = null;
   try {
@@ -350,6 +374,9 @@ onMounted(async () => {
       sending.value = false;
     }
   });
+  unlistenWatchStatus = await listen<WatchStatus>("niolens://watch-status", (e) => {
+    watchStatus.value = e.payload;
+  });
 
   try {
     await refreshAll();
@@ -364,6 +391,7 @@ onUnmounted(() => {
   unlistenSessions?.();
   unlistenOpenSession?.();
   unlistenToken?.();
+  unlistenWatchStatus?.();
 });
 </script>
 
@@ -460,6 +488,34 @@ onUnmounted(() => {
     </aside>
 
     <main class="flex-1 flex flex-col min-w-0">
+      <div
+        v-if="watchStatus?.active"
+        class="flex items-center justify-between gap-2 border-b bg-primary/10 px-4 py-2 text-xs"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <EyeIcon class="h-4 w-4 text-primary animate-pulse shrink-0" />
+          <span class="font-medium text-foreground truncate">
+            Watching {{ watchStatus.width }}×{{ watchStatus.height }} ({{ watchStatus.model }})
+          </span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            @click="handleToggleWatchErrorsOnly"
+            class="rounded border px-2 py-0.5 text-[11px] hover:bg-secondary"
+          >
+            {{ watchStatus.errorsOnly ? "Errors only" : "Any change" }}
+          </button>
+          <button
+            type="button"
+            @click="handleStopWatch"
+            class="rounded bg-secondary px-2.5 py-0.5 text-[11px] text-red-400 hover:bg-secondary/80"
+          >
+            Stop Watch
+          </button>
+        </div>
+      </div>
+
       <div v-if="activeTab === 'chat'" class="flex-1 flex flex-col min-h-0">
         <div v-if="activeSession" class="flex-1 flex flex-col min-h-0">
           <div class="p-3 border-b bg-card/40 flex items-center gap-3">
