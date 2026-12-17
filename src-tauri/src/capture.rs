@@ -64,12 +64,6 @@ fn linux_x11_or_cli_fallback() -> Result<RgbaImage, String> {
         Err(e) => e,
     };
 
-    if is_wsl2()
-        && let Ok(img) = wsl_powershell_capture()
-    {
-        return Ok(img);
-    }
-
     let tmp = std::env::temp_dir().join("niolens-fallback-cap.png");
     let candidates: &[(&str, &[&str])] = &[
         ("grim", &[]),
@@ -92,53 +86,6 @@ fn linux_x11_or_cli_fallback() -> Result<RgbaImage, String> {
     }
     let _ = std::fs::remove_file(&tmp);
     Err(format!("X11/CLI capture fallback unavailable ({x11_err})"))
-}
-
-#[cfg(target_os = "linux")]
-fn is_wsl2() -> bool {
-    std::fs::read_to_string("/proc/version")
-        .map(|s| s.to_ascii_lowercase().contains("microsoft"))
-        .unwrap_or(false)
-}
-
-#[cfg(target_os = "linux")]
-fn wsl_powershell_capture() -> Result<RgbaImage, String> {
-    let win_tmp = std::process::Command::new("wslpath")
-        .arg("-w")
-        .arg(std::env::temp_dir().join("niolens-wsl-cap.png"))
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .ok_or_else(|| "wslpath failed".to_string())?;
-
-    let linux_tmp = std::env::temp_dir().join("niolens-wsl-cap.png");
-    let script = format!(
-        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
-         $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; \
-         $bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); \
-         $g=[System.Drawing.Graphics]::FromImage($bmp); \
-         $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); \
-         $bmp.Save('{}',[System.Drawing.Imaging.ImageFormat]::Png); \
-         $g.Dispose(); $bmp.Dispose()",
-        win_tmp.replace('\'', "''")
-    );
-
-    let status = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .status()
-        .map_err(|e| format!("powershell.exe failed: {e}"))?;
-
-    if !status.success() {
-        let _ = std::fs::remove_file(&linux_tmp);
-        return Err("powershell.exe screen capture exited non-zero".to_string());
-    }
-
-    let bytes = std::fs::read(&linux_tmp).map_err(|e| format!("Read WSL capture failed: {e}"))?;
-    let _ = std::fs::remove_file(&linux_tmp);
-    let dyn_img =
-        image::load_from_memory(&bytes).map_err(|e| format!("Decode WSL capture failed: {e}"))?;
-    Ok(dyn_img.to_rgba8())
 }
 
 #[cfg(target_os = "linux")]
