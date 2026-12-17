@@ -14,7 +14,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+arboard = "3"
+base64 = "0.22"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
-tokio = { version = "1", features = ["sync"] }
+tauri-plugin-global-shortcut = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "sync"] }
+xcap = "0.4"

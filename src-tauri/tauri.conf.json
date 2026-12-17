@@ -15,7 +15,18 @@
         "label": "main",
         "title": "NioLens",
         "width": 480,
-        "height": 340,
+        "height": 400,
+        "resizable": false
+      },
+      {
+        "label": "overlay",
+        "title": "NioLens Overlay",
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "fullscreen": true,
         "resizable": false
       }
     ]

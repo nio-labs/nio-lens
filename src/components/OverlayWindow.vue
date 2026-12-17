@@ -1,0 +1,316 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { Copy, FileText, Save, Send, X, Loader2 } from "lucide-vue-next";
+
+interface FreezeFramePayload {
+  width: number;
+  height: number;
+  dataUrl: string;
+}
+
+interface StreamToken {
+  requestId: string;
+  token: string;
+  done: boolean;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const QUICK_PRESETS = ["Explain this", "Fix this error", "Summarize", "Translate to English"];
+
+const frame = ref<FreezeFramePayload | null>(null);
+const dragging = ref(false);
+const startPt = ref<{ x: number; y: number } | null>(null);
+const box = ref<Box | null>(null);
+
+const prompt = ref("");
+const asking = ref(false);
+const answer = ref("");
+const statusNote = ref<string | null>(null);
+const activeRequestId = ref<string | null>(null);
+
+let unlistenFrame: UnlistenFn | null = null;
+let unlistenToken: UnlistenFn | null = null;
+
+const hasSelection = computed(() => Boolean(box.value && box.value.width >= 8 && box.value.height >= 8));
+
+const toolbarStyle = computed(() => {
+  if (!box.value) return {};
+  const top = Math.min(window.innerHeight - 170, box.value.y + box.value.height + 10);
+  const left = Math.max(12, Math.min(window.innerWidth - 440, box.value.x));
+  return { top: `${Math.max(12, top)}px`, left: `${left}px` };
+});
+
+function toPhysicalCropRect() {
+  if (!box.value || !frame.value) return null;
+  const scaleX = frame.value.width / window.innerWidth;
+  const scaleY = frame.value.height / window.innerHeight;
+  return {
+    x: Math.round(box.value.x * scaleX),
+    y: Math.round(box.value.y * scaleY),
+    width: Math.round(box.value.width * scaleX),
+    height: Math.round(box.value.height * scaleY),
+  };
+}
+
+function resetSelection() {
+  dragging.value = false;
+  startPt.value = null;
+  box.value = null;
+  answer.value = "";
+  statusNote.value = null;
+  asking.value = false;
+  activeRequestId.value = null;
+}
+
+async function cancelOverlay() {
+  resetSelection();
+  await invoke("cancel_capture");
+}
+
+function onPointerDown(e: PointerEvent) {
+  if ((e.target as HTMLElement)?.closest("[data-toolbar]")) return;
+  resetSelection();
+  dragging.value = true;
+  startPt.value = { x: e.clientX, y: e.clientY };
+  box.value = { x: e.clientX, y: e.clientY, width: 0, height: 0 };
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!dragging.value || !startPt.value) return;
+  const x = Math.min(startPt.value.x, e.clientX);
+  const y = Math.min(startPt.value.y, e.clientY);
+  const width = Math.abs(e.clientX - startPt.value.x);
+  const height = Math.abs(e.clientY - startPt.value.y);
+  box.value = { x, y, width, height };
+}
+
+function onPointerUp() {
+  if (!dragging.value) return;
+  dragging.value = false;
+  if (!hasSelection.value) {
+    box.value = null;
+  }
+}
+
+async function handleCopyOcr() {
+  const rect = toPhysicalCropRect();
+  if (!rect) return;
+  statusNote.value = "Running local OCR...";
+  try {
+    const text = await invoke<string>("ocr_selection", { rect, copyToClipboard: true });
+    statusNote.value = text ? "OCR text copied to clipboard" : "No text detected";
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleCopyImage() {
+  const rect = toPhysicalCropRect();
+  if (!rect) return;
+  try {
+    await invoke("copy_selection_image", { rect });
+    statusNote.value = "Image copied to clipboard";
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleSaveImage() {
+  const rect = toPhysicalCropRect();
+  if (!rect) return;
+  try {
+    const saved = await invoke<string>("save_selection_image", { rect });
+    statusNote.value = `Saved to ${saved}`;
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleAsk(customPrompt?: string) {
+  const rect = toPhysicalCropRect();
+  const q = (customPrompt ?? prompt.value).trim() || "Explain what is shown in this capture.";
+  if (!rect || asking.value) return;
+
+  const requestId = `${Date.now()}`;
+  activeRequestId.value = requestId;
+  asking.value = true;
+  answer.value = "";
+  statusNote.value = "Reading screen (OCR) → Mink S...";
+
+  try {
+    await invoke<string>("ask_selection", { rect, prompt: q, requestId });
+    statusNote.value = null;
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    asking.value = false;
+  }
+}
+
+async function copyAnswer() {
+  if (!answer.value) return;
+  await navigator.clipboard.writeText(answer.value);
+  statusNote.value = "Answer copied";
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    void cancelOverlay();
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener("keydown", onKeyDown);
+  unlistenFrame = await listen<FreezeFramePayload>("niolens://freeze-frame", (e) => {
+    resetSelection();
+    frame.value = e.payload;
+  });
+  unlistenToken = await listen<StreamToken>("niolens://stream-token", (e) => {
+    if (e.payload.requestId !== activeRequestId.value) return;
+    if (e.payload.token) {
+      answer.value += e.payload.token;
+    }
+    if (e.payload.done) {
+      asking.value = false;
+    }
+  });
+});
+
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeyDown);
+  unlistenFrame?.();
+  unlistenToken?.();
+});
+</script>
+
+<template>
+  <div
+    class="fixed inset-0 select-none overflow-hidden cursor-crosshair bg-black/70"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+  >
+    <img
+      v-if="frame"
+      :src="frame.dataUrl"
+      alt=""
+      draggable="false"
+      class="pointer-events-none fixed inset-0 h-full w-full object-fill opacity-75"
+    />
+
+    <div
+      v-if="box"
+      class="pointer-events-none fixed border-2 border-primary bg-primary/5 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+      :style="{
+        left: `${box.x}px`,
+        top: `${box.y}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      }"
+    />
+
+    <div
+      v-if="!box"
+      class="pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 rounded-full border bg-card/90 px-4 py-1.5 text-xs text-foreground shadow-lg"
+    >
+      Drag to select a region · Press <kbd class="font-mono text-primary">Esc</kbd> to cancel
+    </div>
+
+    <div
+      v-if="hasSelection && !dragging"
+      data-toolbar
+      class="fixed z-50 w-[420px] max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
+      :style="toolbarStyle"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="preset in QUICK_PRESETS"
+            :key="preset"
+            type="button"
+            @click="handleAsk(preset)"
+            class="rounded-md bg-secondary px-2 py-1 text-[11px] font-medium hover:bg-secondary/80"
+          >
+            {{ preset }}
+          </button>
+        </div>
+        <button
+          type="button"
+          title="Cancel (Esc)"
+          @click="cancelOverlay"
+          class="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
+          <X class="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <form class="flex gap-1.5" @submit.prevent="handleAsk()">
+        <input
+          v-model="prompt"
+          type="text"
+          placeholder="Ask Mink S about this selection..."
+          class="flex-1 rounded-md border bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+        />
+        <button
+          type="submit"
+          :disabled="asking"
+          class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+        >
+          <Loader2 v-if="asking" class="h-3.5 w-3.5 animate-spin" />
+          <Send v-else class="h-3.5 w-3.5" />
+          Ask
+        </button>
+      </form>
+
+      <div class="flex items-center gap-1.5 text-[11px]">
+        <button
+          type="button"
+          @click="handleCopyOcr"
+          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+        >
+          <FileText class="h-3 w-3" /> Copy OCR
+        </button>
+        <button
+          type="button"
+          @click="handleCopyImage"
+          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+        >
+          <Copy class="h-3 w-3" /> Copy Image
+        </button>
+        <button
+          type="button"
+          @click="handleSaveImage"
+          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+        >
+          <Save class="h-3 w-3" /> Save
+        </button>
+      </div>
+
+      <p v-if="statusNote" class="text-[11px] text-muted-foreground">{{ statusNote }}</p>
+
+      <div
+        v-if="answer"
+        class="max-h-56 overflow-y-auto rounded-md border bg-background/90 p-2.5 text-xs whitespace-pre-wrap leading-relaxed space-y-2"
+      >
+        <div>{{ answer }}</div>
+        <div class="flex justify-end pt-1">
+          <button
+            type="button"
+            @click="copyAnswer"
+            class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-[11px] hover:bg-secondary/80"
+          >
+            <Copy class="h-3 w-3" /> Copy Answer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
