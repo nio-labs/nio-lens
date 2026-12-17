@@ -381,6 +381,13 @@ fn delete_session(
 }
 
 #[tauri::command]
+fn clear_sessions(app: AppHandle, storage: State<'_, StorageState>) -> Result<(), String> {
+    storage.clear_all_sessions()?;
+    let _ = app.emit("niolens://sessions-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
 fn continue_in_chat(
     app: AppHandle,
     state: State<'_, FreezeFrameState>,
@@ -602,6 +609,7 @@ pub fn run() {
             list_sessions,
             get_session_messages,
             delete_session,
+            clear_sessions,
             continue_in_chat,
             send_chat_message,
             get_settings,

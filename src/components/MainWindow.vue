@@ -106,6 +106,8 @@ const downloadingModel = ref<string | null>(null);
 const progress = ref<DownloadProgress | null>(null);
 const showModelModal = ref(false);
 const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
+const confirmDeleteId = ref<string | null>(null);
+const confirmClearAll = ref(false);
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
@@ -161,10 +163,13 @@ async function refreshAll() {
       })
       .catch(() => {});
   }
-  if (activeSessionId.value) {
+  if (activeSessionId.value && list.some((s) => s.id === activeSessionId.value)) {
     await selectSession(activeSessionId.value);
   } else if (list.length > 0) {
     await selectSession(list[0].id);
+  } else {
+    activeSessionId.value = null;
+    messages.value = [];
   }
 }
 
@@ -179,11 +184,28 @@ async function selectSession(id: string) {
 }
 
 async function handleDeleteSession(id: string) {
+  if (confirmDeleteId.value !== id) {
+    confirmDeleteId.value = id;
+    return;
+  }
+  confirmDeleteId.value = null;
   await invoke("delete_session", { sessionId: id });
   if (activeSessionId.value === id) {
     activeSessionId.value = null;
     messages.value = [];
   }
+  await refreshAll();
+}
+
+async function handleClearAllSessions() {
+  if (!confirmClearAll.value) {
+    confirmClearAll.value = true;
+    return;
+  }
+  confirmClearAll.value = false;
+  activeSessionId.value = null;
+  messages.value = [];
+  await invoke("clear_sessions");
   await refreshAll();
 }
 
@@ -389,9 +411,21 @@ onUnmounted(() => {
       </div>
 
       <div class="flex-1 overflow-y-auto p-2 space-y-1">
-        <p class="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-          Capture History
-        </p>
+        <div class="flex items-center justify-between px-2 py-1">
+          <p class="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Capture History
+          </p>
+          <button
+            v-if="sessions.length > 0"
+            type="button"
+            @click="handleClearAllSessions"
+            @blur="confirmClearAll = false"
+            class="text-[10px] hover:underline"
+            :class="confirmClearAll ? 'text-red-400 font-medium' : 'text-muted-foreground'"
+          >
+            {{ confirmClearAll ? "Confirm clear?" : "Clear all" }}
+          </button>
+        </div>
         <p v-if="sessions.length === 0" class="px-2 py-3 text-xs text-muted-foreground">
           No captures yet. Press {{ status?.settings.hotkey ?? "Ctrl+Shift+L" }} to start.
         </p>
@@ -408,11 +442,18 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            title="Delete session"
+            :title="confirmDeleteId === s.id ? 'Click again to delete' : 'Delete chat'"
             @click.stop="handleDeleteSession(s.id)"
-            class="opacity-0 group-hover:opacity-100 rounded p-1 hover:bg-background text-muted-foreground hover:text-red-400"
+            @blur="confirmDeleteId = null"
+            class="rounded p-1 hover:bg-background transition"
+            :class="
+              confirmDeleteId === s.id
+                ? 'opacity-100 text-red-400 font-medium text-[10px]'
+                : 'opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-400'
+            "
           >
-            <TrashIcon class="h-3 w-3" />
+            <span v-if="confirmDeleteId === s.id">Delete?</span>
+            <TrashIcon v-else class="h-3 w-3" />
           </button>
         </div>
       </div>
@@ -434,6 +475,20 @@ onUnmounted(() => {
                 OCR: {{ activeSession.ocrText }}
               </p>
             </div>
+            <button
+              type="button"
+              @click="handleDeleteSession(activeSession.id)"
+              @blur="confirmDeleteId = null"
+              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] hover:bg-secondary transition"
+              :class="
+                confirmDeleteId === activeSession.id
+                  ? 'border-red-400 text-red-400'
+                  : 'text-muted-foreground hover:text-red-400'
+              "
+            >
+              <TrashIcon class="h-3.5 w-3.5" />
+              {{ confirmDeleteId === activeSession.id ? "Confirm Delete" : "Delete" }}
+            </button>
           </div>
 
           <div class="flex-1 overflow-y-auto p-4 space-y-3">

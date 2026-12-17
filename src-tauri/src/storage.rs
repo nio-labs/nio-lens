@@ -251,6 +251,16 @@ impl StorageState {
         Ok(())
     }
 
+    pub fn clear_all_sessions(&self) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute("DELETE FROM sessions", [])
+            .map_err(|e| format!("Failed to clear sessions: {e}"))?;
+        Ok(())
+    }
+
     pub fn get_settings(&self) -> Result<LensSettings, String> {
         let conn = self
             .conn
@@ -348,5 +358,13 @@ mod tests {
         assert_eq!(loaded.default_model, "mink");
         assert_eq!(loaded.agy_model.as_deref(), Some("gemini-4-neon-medium"));
         assert_eq!(loaded.idle_unload_minutes, 10);
+
+        db.delete_session("s1").expect("delete session");
+        assert!(db.list_sessions(10).expect("list after delete").is_empty());
+
+        db.create_session("s2", "Second", "mink-s", "", None)
+            .expect("create s2");
+        db.clear_all_sessions().expect("clear all");
+        assert!(db.list_sessions(10).expect("list after clear").is_empty());
     }
 }
