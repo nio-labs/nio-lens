@@ -22,6 +22,7 @@ import {
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
+import { formatFullTimestamp, formatMessageTime, formatRelativeTime } from "../lib/time";
 import MarkdownMessage from "./MarkdownMessage.vue";
 
 interface CacheStats {
@@ -689,7 +690,9 @@ onUnmounted(() => {
             <p v-if="s.matchSnippet" class="truncate text-[10px] text-primary/90 italic">
               {{ s.matchSnippet }}
             </p>
-            <p class="text-[10px] text-muted-foreground">{{ s.model }}</p>
+            <p class="text-[10px] text-muted-foreground" :title="formatFullTimestamp(s.createdAt)">
+              {{ s.model }}<span v-if="s.createdAt"> · {{ formatRelativeTime(s.createdAt) }}</span>
+            </p>
           </div>
           <button
             type="button"
@@ -771,7 +774,15 @@ onUnmounted(() => {
               class="h-12 w-20 rounded border object-cover bg-black"
             />
             <div class="min-w-0 flex-1">
-              <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
+                <span
+                  v-if="activeSession.createdAt"
+                  class="shrink-0 text-[10px] text-muted-foreground"
+                >
+                  {{ formatFullTimestamp(activeSession.createdAt) }}
+                </span>
+              </div>
               <p v-if="activeSession.ocrText" class="text-[11px] text-muted-foreground truncate">
                 OCR: {{ activeSession.ocrText }}
               </p>
@@ -827,9 +838,18 @@ onUnmounted(() => {
               ]"
             >
               <div class="flex items-center justify-between mb-1">
-                <p class="text-[10px] font-medium uppercase text-muted-foreground">
-                  {{ msg.role }}
-                </p>
+                <div class="flex items-center gap-2">
+                  <p class="text-[10px] font-medium uppercase text-muted-foreground">
+                    {{ msg.role }}
+                  </p>
+                  <span
+                    v-if="msg.createdAt"
+                    :title="formatFullTimestamp(msg.createdAt)"
+                    class="text-[10px] text-muted-foreground/80"
+                  >
+                    {{ formatMessageTime(msg.createdAt) }}
+                  </span>
+                </div>
                 <button
                   v-if="msg.role === 'assistant'"
                   type="button"
