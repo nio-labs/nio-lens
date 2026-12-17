@@ -1,14 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NioLens — Open-Source Screen-to-AI Overlay</title>
+    <title>NioLens — Open-Source Desktop Screen-to-AI Overlay</title>
     <meta
       name="description"
-      content="Open-source desktop screen-to-AI overlay with Watch Mode, local OCR, Mink S/Mink, and CLI Agent Bridges (AGY, Claude, Codex, OpenCode, Nio)."
+      content="Open-source, local-first desktop screen-to-AI overlay with Watch Mode, local OCR, Mink S/Mink, and CLI Agent Bridges (AGY, Claude, Codex, OpenCode, Nio)."
     />
-    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <meta property="og:title" content="NioLens — Open-Source Screen-to-AI Overlay" />
+    <meta
+      property="og:description"
+      content="Freeze any screen region, watch logs for errors with zero-LLM pixel diffing, or bridge directly to Mink S, Mink, AGY, Claude, Codex, and OpenCode."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nio-labs.github.io/nio-lens/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,59 +25,150 @@
     />
     <style>
       :root {
-        --bg: #09090b;
-        --card: #111114;
-        --border: #27272a;
-        --fg: #fafafa;
-        --muted: #a1a1aa;
-        --accent: #34d399;
-        --teal: #008080;
+        --bg: #f8fafc;
+        --bg-alt: #f1f5f9;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --fg: #0f172a;
+        --muted: #475569;
+        --accent: #008080;
+        --accent-fg: #ffffff;
+        --accent-soft: rgba(0, 128, 128, 0.1);
+        --nav-bg: rgba(248, 250, 252, 0.86);
+        --hero-glow: #e0f2f1;
+        --code-bg: #0f172a;
+        --code-fg: #a7f3d0;
+        --inline-code-bg: rgba(15, 23, 42, 0.06);
+        --inline-code-fg: #0f766e;
+        --heading-fg: #0f172a;
       }
-      * {
-        box-sizing: border-box;
+      [data-theme="dark"] {
+        --bg: #0b0f14;
+        --bg-alt: #0e141c;
+        --card: #121821;
+        --border: #1e293b;
+        --fg: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #10b981;
+        --accent-fg: #052e16;
+        --accent-soft: rgba(16, 185, 129, 0.12);
+        --nav-bg: rgba(11, 15, 20, 0.84);
+        --hero-glow: #112220;
+        --code-bg: #070a0e;
+        --code-fg: #a7f3d0;
+        --inline-code-bg: rgba(148, 163, 184, 0.12);
+        --inline-code-fg: #a7f3d0;
+        --heading-fg: #f8fafc;
       }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
       body {
         margin: 0;
-        font-family: "Google Sans Code", ui-monospace, SFMono-Regular, monospace;
-        background: var(--bg);
+        font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        background: radial-gradient(circle at top center, var(--hero-glow) 0%, var(--bg) 42%);
         color: var(--fg);
         line-height: 1.6;
       }
-      .wrap {
-        max-width: 920px;
+      a { color: inherit; }
+      code {
+        font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.88em;
+        background: var(--inline-code-bg);
+        padding: 1px 6px;
+        border-radius: 5px;
+        color: var(--inline-code-fg);
+      }
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        backdrop-filter: blur(10px);
+        background: var(--nav-bg);
+        border-bottom: 1px solid var(--border);
+      }
+      .nav-inner {
+        max-width: 1080px;
         margin: 0 auto;
-        padding: 48px 20px 80px;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 0.95rem;
+        color: var(--heading-fg);
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+      }
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .nav-links a {
+        text-decoration: none;
+      }
+      .nav-links a:hover {
+        color: var(--heading-fg);
+      }
+      .theme-btn {
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--fg);
+        padding: 5px 10px;
+        border-radius: 7px;
+        font-family: inherit;
+        font-size: 0.78rem;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 56px 20px 88px;
       }
       .hero {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
         text-align: center;
-        gap: 16px;
-        margin-bottom: 48px;
+        max-width: 760px;
+        margin: 0 auto 56px;
       }
-      .logo {
-        width: 64px;
-        height: 64px;
-        border-radius: 14px;
+      .pill {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 0.78rem;
+        font-weight: 600;
+        margin-bottom: 14px;
       }
       h1 {
-        margin: 0;
-        font-size: 2rem;
+        margin: 0 0 14px;
+        font-size: 2.35rem;
+        line-height: 1.2;
+        color: var(--heading-fg);
         letter-spacing: -0.02em;
       }
       .sub {
-        margin: 0;
-        max-width: 640px;
+        margin: 0 0 24px;
         color: var(--muted);
-        font-size: 0.95rem;
+        font-size: 0.98rem;
       }
-      .actions {
+      .cta {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
         justify-content: center;
-        margin-top: 8px;
       }
       .btn {
         display: inline-flex;
@@ -81,37 +180,21 @@
         font-weight: 600;
         text-decoration: none;
         border: 1px solid var(--border);
-        color: var(--fg);
         background: var(--card);
+        color: var(--fg);
       }
       .btn.primary {
         background: var(--accent);
-        color: #09090b;
+        color: var(--accent-fg);
         border-color: var(--accent);
       }
-      .btn:hover {
-        opacity: 0.9;
+      section {
+        margin-top: 56px;
       }
-      .install-box {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 20px;
-        margin-bottom: 36px;
-      }
-      .install-box h2 {
-        margin: 0 0 12px;
-        font-size: 0.95rem;
-      }
-      pre {
-        margin: 8px 0;
-        padding: 12px;
-        background: #050507;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        overflow-x: auto;
-        font-size: 0.8rem;
-        color: #e4e4e7;
+      h2 {
+        margin: 0 0 16px;
+        font-size: 1.3rem;
+        color: var(--heading-fg);
       }
       .grid {
         display: grid;
@@ -134,83 +217,281 @@
         font-size: 0.82rem;
         color: var(--muted);
       }
+      pre {
+        margin: 0;
+        padding: 16px;
+        background: var(--code-bg);
+        color: var(--code-fg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow-x: auto;
+        font-size: 0.8rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        font-size: 0.82rem;
+      }
+      th, td {
+        padding: 11px 14px;
+        text-align: left;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--heading-fg);
+        background: var(--bg-alt);
+        font-weight: 600;
+      }
+      tr:last-child td { border-bottom: none; }
+      .preview-frame {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+      }
+      .preview-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        background: var(--bg-alt);
+        border-bottom: 1px solid var(--border);
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .preview-body {
+        display: grid;
+        grid-template-columns: 210px 1fr;
+        min-height: 260px;
+      }
+      .preview-side {
+        border-right: 1px solid var(--border);
+        padding: 12px;
+        font-size: 0.76rem;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .preview-main {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 0.78rem;
+      }
+      .badge-live {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 0.74rem;
+      }
       footer {
-        margin-top: 56px;
+        margin-top: 72px;
+        padding-top: 24px;
+        border-top: 1px solid var(--border);
         text-align: center;
         font-size: 0.78rem;
         color: var(--muted);
       }
-      footer a {
-        color: var(--fg);
-      }
     </style>
   </head>
   <body>
+    <header class="nav">
+      <div class="nav-inner">
+        <a class="brand" href="#">
+          <img src="./favicon.svg" alt="NioLens" />
+          <span>NioLens</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#preview">Preview</a>
+          <a href="#backends">Backends</a>
+          <a href="#install">Install</a>
+          <a href="https://github.com/nio-labs/nio-lens">GitHub</a>
+          <button class="theme-btn" id="themeBtn" type="button">Light</button>
+        </nav>
+      </div>
+    </header>
+
     <main class="wrap">
-      <section class="hero">
-        <img class="logo" src="favicon.svg" alt="NioLens" />
-        <h1>NioLens</h1>
+      <section class="hero" style="margin-top: 0">
+        <span class="pill">v0.3.4 · Open Source (MIT) · Windows / macOS / Linux</span>
+        <h1>Turn any screen region into an AI answer in &lt;2s.</h1>
         <p class="sub">
-          Open-source, local-first desktop screen-to-AI overlay built with Rust, Vue 3, and Tauri v2.
-          Freeze any region, watch logs for errors, or bridge straight to your installed AI coding CLIs.
+          Built with Rust, Vue 3, Shadcn-Vue, and Tauri v2. Freeze-frame capture, zero-LLM
+          Watch Mode, local OCR, <code>Mink S</code> / <code>Mink</code>, and direct CLI Agent Bridges.
         </p>
-        <div class="actions">
+        <div class="cta">
           <a class="btn primary" href="https://github.com/nio-labs/nio-lens/releases/latest">
-            Download Latest Release
+            Download v0.3.4
           </a>
           <a class="btn" href="https://github.com/nio-labs/nio-lens">
-            View on GitHub
+            Source on GitHub
           </a>
         </div>
       </section>
 
-      <section class="install-box">
+      <section id="preview">
+        <h2>Interface Preview</h2>
+        <div class="preview-frame">
+          <div class="preview-bar">
+            <span>NioLens v0.3.4 — Collapsible Sidebar · Watch Mode · Chat Panel</span>
+            <span class="badge-live">Watching 840×320 (AGY · Gemini 4 Hydrogen)</span>
+          </div>
+          <div class="preview-body">
+            <div class="preview-side">
+              <div style="font-weight: 700; color: var(--heading-fg)">NioLens</div>
+              <div style="padding: 6px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); text-align: center; font-weight: 600">
+                Capture (Ctrl+Shift+L)
+              </div>
+              <div style="color: var(--muted); font-size: 0.7rem; margin-top: 4px">CAPTURE HISTORY</div>
+              <div style="padding: 6px 8px; border-radius: 6px; background: var(--bg-alt)">
+                [Watch] error[E0308]: mismatched...
+              </div>
+              <div style="padding: 6px 8px; color: var(--muted)">
+                Fix this error
+              </div>
+            </div>
+            <div class="preview-main">
+              <div style="border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg-alt)">
+                <strong style="color: var(--accent)">Auto-Diagnosis (Watch Mode):</strong>
+                <p style="margin: 6px 0 0; color: var(--fg)">
+                  <code>error[E0308]</code> — expected <code>u32</code>, found <code>&amp;str</code>. Parse or convert the value before passing it to the handler.
+                </p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; color: var(--muted)">
+                <span style="border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px">AGY</span>
+                <span style="border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px">Gemini 4 Hydrogen</span>
+                <span style="flex: 1; border: 1px solid var(--border); padding: 4px 10px; border-radius: 6px">Ask a follow-up...</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <h2>Core Capabilities</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Freeze-Frame Overlay</h3>
+            <p>
+              <code>Ctrl+Shift+L</code> captures the monitor under your cursor before showing the
+              selection overlay — so dropdowns and hover tooltips stay visible.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Watch Mode</h3>
+            <p>
+              Pin any terminal, test runner, or log pane. Polls pixels locally every 2s (zero LLM
+              calls until pixels/text change) and auto-diagnoses errors.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Managed NioXS &amp; Models</h3>
+            <p>
+              Auto-downloads <code>Mink S</code> (~280 MB + LoRAs) or <code>Mink</code> (~1.32 GB + LoRAs)
+              into <code>~/.nioxs/models</code>, auto-spawns <code>nioxs</code>, and reaps on idle.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Zero-LLM Screen Utilities</h3>
+            <p>
+              Instant <strong>Copy OCR</strong>, <strong>Copy Image</strong>, native <strong>Save As</strong>,
+              plus drag-and-drop / <code>Ctrl+V</code> image loading.
+            </p>
+          </article>
+          <article class="card">
+            <h3>SQLite Chat &amp; Rich Markdown</h3>
+            <p>
+              <strong>Continue in Chat</strong> with persistent SQLite history, collapsible
+              <code>NioCM</code>-style sidebar, and 1-click fenced code block copy.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Push-to-Talk Voice</h3>
+            <p>
+              Hit <code>Ctrl+Space</code> in the overlay or click the microphone in Chat to dictate
+              follow-up questions hands-free.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="backends">
+        <h2>Supported Backends &amp; CLI Bridges</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Backend</th>
+              <th>Type</th>
+              <th>Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Mink S</strong></td>
+              <td>Local GGUF (<code>nioxs</code>)</td>
+              <td>~280 MB + LoRAs · Fast offline OCR + code triage</td>
+            </tr>
+            <tr>
+              <td><strong>Mink</strong></td>
+              <td>Local GGUF (<code>nioxs</code>)</td>
+              <td>~1.32 GB (0.5B Scout + 1.5B Builder + LoRAs)</td>
+            </tr>
+            <tr>
+              <td><strong>AGY</strong> (<code>agy</code>)</td>
+              <td>CLI Agent Bridge</td>
+              <td>Auto-detected on PATH + live model picker (<code>agy models</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>NioAI / Claude / Codex / OpenCode / Kilo / Gemini</strong></td>
+              <td>CLI Agent Bridges</td>
+              <td>Zero API-key setup — reuses your existing installed &amp; signed-in CLIs</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="install">
         <h2>Quick Install</h2>
-        <pre># macOS &amp; Linux
+        <pre># macOS (.dmg) &amp; Linux (.deb / .AppImage)
 curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.sh | bash
 
-# Windows (PowerShell)
+# Windows PowerShell (.msi / .exe)
 irm https://raw.githubusercontent.com/nio-labs/nio-lens/main/install.ps1 | iex
 
-# Or via npx
+# Or launch via npx
 npx @nio-labs/nio-lens</pre>
       </section>
 
-      <section class="grid">
-        <article class="card">
-          <h3>Freeze-Frame Overlay</h3>
-          <p>
-            Press <code>Ctrl+Shift+L</code> to freeze the monitor under your cursor so dropdowns and
-            tooltips stay intact while you drag-select.
-          </p>
-        </article>
-        <article class="card">
-          <h3>Watch Mode</h3>
-          <p>
-            Pin any terminal, CI runner, or log region. Polls pixels locally every 2s and
-            auto-diagnoses errors only when something changes.
-          </p>
-        </article>
-        <article class="card">
-          <h3>Local Models &amp; Agent Bridges</h3>
-          <p>
-            Runs <code>Mink S</code> &amp; <code>Mink</code> locally via <code>nioxs</code>, or bridges
-            to installed <code>AGY</code>, <code>Claude</code>, <code>Codex</code>, <code>OpenCode</code>,
-            <code>Kilo</code>, <code>Nio</code>, and <code>Gemini</code> CLIs.
-          </p>
-        </article>
-        <article class="card">
-          <h3>OCR, Chat &amp; Voice</h3>
-          <p>
-            Instant <strong>Copy OCR</strong>, native <strong>Save As</strong>, SQLite chat history
-            with rich Markdown code copy, and Push-to-Talk (<code>Ctrl+Space</code>).
-          </p>
-        </article>
-      </section>
-
       <footer>
-        MIT License · <a href="https://github.com/nio-labs">Nio Labs</a>
+        MIT License · <a href="https://github.com/nio-labs">Nio Labs</a> ·
+        <a href="https://nio-labs.github.io/nio-cm/">NioCM</a>
       </footer>
     </main>
+
+    <script>
+      const root = document.documentElement;
+      const btn = document.getElementById("themeBtn");
+      const saved = localStorage.getItem("niolens_docs_theme") || "dark";
+      root.setAttribute("data-theme", saved);
+      btn.textContent = saved === "dark" ? "Light" : "Dark";
+      btn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        localStorage.setItem("niolens_docs_theme", next);
+        btn.textContent = next === "dark" ? "Light" : "Dark";
+      });
+    </script>
   </body>
 </html>
