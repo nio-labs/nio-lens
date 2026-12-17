@@ -34,11 +34,11 @@
 ## Features
 
 - **Hotkey → Freeze-Frame Overlay (`Ctrl+Shift+L`):** Captures the monitor under your cursor immediately so hover menus and tooltips stay frozen while you drag-select.
-- **Watch Mode (`v0.3.3+`):** Select any terminal, test runner, or log region and click **Watch** — polls pixels locally every 2s (zero LLM calls until pixels/text change) and auto-diagnoses errors.
+- **Diff-Aware Watch Mode + Auto-Pin:** Select any terminal, test runner, or log region and click **Watch** — polls pixels locally every 2s, filters whitespace flicker, diagnoses only newly changed lines, and optionally auto-pins alerts to a floating card.
 - **Local Models (`Mink S` & `Mink`):** Auto-downloads `Mink S` (`~280 MB` + LoRAs) or `Mink` (`~1.32 GB` + LoRAs) into `~/.nioxs/models`, with managed `nioxs` auto-spawn and idle-unload.
-- **CLI Agent Bridges:** Auto-detects installed `nio`, `agy` (with model picker), `claude`, `codex`, `opencode`, `kilo`, and `gemini` CLIs — zero API-key setup required.
-- **Zero-LLM Screen Utilities:** Instant **Copy OCR**, **Copy Image**, native **Save As**, plus drag-and-drop / `Ctrl+V` image loading.
-- **Persistent Chat & History:** **Continue in Chat** into a collapsible `NioCM`-style workspace with SQLite history, rich Markdown + 1-click code copy, **Pin**, and Push-to-Talk voice (`Ctrl+Space`).
+- **CLI Agent Bridges with Vision:** Auto-detects `nio`, `agy` (with model picker), `claude`, `codex`, `opencode`, `kilo`, and `gemini`, passing native image flags (`-i`/`-f`) on initial captures and follow-up chats.
+- **Floating Pin Card & Custom Presets:** Float any capture or chat answer in an always-on-top draggable Pin Card, and customize your overlay quick-action presets in Settings.
+- **Cross-OS Capture & Updates:** Guided Screen Recording / Wayland diagnostics, in-app GitHub Release update check, **Copy OCR**, **Copy Image**, native **Save As**, and Push-to-Talk voice (`Ctrl+Space`).
 
 ---
 
@@ -68,6 +68,7 @@ npm run tauri dev
 ## Tests & Checks
 
 ```bash
+npm test
 npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

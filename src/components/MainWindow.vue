@@ -41,6 +41,7 @@ interface LensSettings {
   agyModel: string | null;
   idleUnloadMinutes: number;
   presets: OverlayPreset[];
+  autoPinWatch: boolean;
 }
 
 interface AgyModelOption {
@@ -53,6 +54,13 @@ interface AgentInfo {
   label: string;
   command: string;
   installed: boolean;
+}
+
+interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
 }
 
 interface CaptureDiagnostics {
@@ -118,6 +126,8 @@ const HOTKEY_PRESETS = [
 const activeTab = ref<"chat" | "settings">("chat");
 const status = ref<AppStatus | null>(null);
 const captureDiag = ref<CaptureDiagnostics | null>(null);
+const checkingUpdate = ref(false);
+const updateInfo = ref<UpdateInfo | null>(null);
 const sessions = ref<SessionSummary[]>([]);
 const activeSessionId = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
@@ -164,17 +174,20 @@ function startSidebarResize(e: PointerEvent) {
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
 }
+const DEFAULT_PRESETS: OverlayPreset[] = [
+  { label: "Explain", prompt: "Explain clearly what is shown in this capture." },
+  { label: "Fix Error", prompt: "Diagnose the error shown and give a concise fix." },
+  { label: "Translate", prompt: "Translate the text in this capture to English cleanly." },
+  { label: "Extract Table", prompt: "Extract any structured data or table as clean Markdown." },
+];
+
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
   agyModel: null,
   idleUnloadMinutes: 5,
-  presets: [
-    { label: "Explain", prompt: "Explain clearly what is shown in this capture." },
-    { label: "Fix Error", prompt: "Diagnose the error shown and give a concise fix." },
-    { label: "Translate", prompt: "Translate the text in this capture to English cleanly." },
-    { label: "Extract Table", prompt: "Extract any structured data or table as clean Markdown." },
-  ],
+  presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
+  autoPinWatch: false,
 });
 const notice = ref<string | null>(null);
 
@@ -394,6 +407,18 @@ async function handleOpenPrivacySettings() {
   }
 }
 
+async function handleCheckUpdate() {
+  checkingUpdate.value = true;
+  notice.value = null;
+  try {
+    updateInfo.value = await invoke<UpdateInfo>("check_for_update");
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    checkingUpdate.value = false;
+  }
+}
+
 async function handleSaveSettings() {
   notice.value = null;
   try {
@@ -420,6 +445,10 @@ function addPreset() {
 
 function removePreset(index: number) {
   settingsForm.value.presets.splice(index, 1);
+}
+
+function resetPresets() {
+  settingsForm.value.presets = DEFAULT_PRESETS.map((p) => ({ ...p }));
 }
 
 async function handlePinMessage(content: string) {
@@ -908,16 +937,34 @@ onUnmounted(() => {
             />
           </div>
 
+          <label class="flex items-center gap-2 text-xs cursor-pointer select-none">
+            <input
+              v-model="settingsForm.autoPinWatch"
+              type="checkbox"
+              class="rounded border-border"
+            />
+            <span>Auto-pin Watch Mode alerts to floating Pin Card</span>
+          </label>
+
           <div class="space-y-2">
             <div class="flex items-center justify-between">
               <label class="text-xs font-medium">Overlay Quick Presets</label>
-              <button
-                type="button"
-                @click="addPreset"
-                class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] hover:bg-secondary"
-              >
-                <PlusIcon class="h-3 w-3" /> Add
-              </button>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  @click="resetPresets"
+                  class="rounded border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  @click="addPreset"
+                  class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] hover:bg-secondary"
+                >
+                  <PlusIcon class="h-3 w-3" /> Add
+                </button>
+              </div>
             </div>
             <div class="space-y-2">
               <div
@@ -1052,6 +1099,41 @@ onUnmounted(() => {
           >
             Open Privacy Settings
           </button>
+        </div>
+
+        <div v-if="status" class="rounded-lg border bg-card p-4 space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">Updates</span>
+            <span class="text-muted-foreground">v{{ status.version }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span v-if="updateInfo?.hasUpdate" class="text-primary font-medium">
+              v{{ updateInfo.latestVersion }} available — run <code class="font-mono">npx @nio-labs/nio-lens --update</code>
+            </span>
+            <span v-else-if="updateInfo" class="text-muted-foreground">
+              You are on the latest release (v{{ updateInfo.latestVersion }}).
+            </span>
+            <span v-else class="text-muted-foreground">
+              Check GitHub Releases for newer desktop installers.
+            </span>
+            <button
+              type="button"
+              :disabled="checkingUpdate"
+              @click="handleCheckUpdate"
+              class="shrink-0 rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80 disabled:opacity-50"
+            >
+              {{ checkingUpdate ? "Checking..." : "Check for Updates" }}
+            </button>
+          </div>
+          <a
+            v-if="updateInfo?.hasUpdate"
+            :href="updateInfo.releaseUrl"
+            target="_blank"
+            rel="noreferrer"
+            class="inline-block text-[11px] text-primary underline"
+          >
+            Open GitHub Release v{{ updateInfo.latestVersion }}
+          </a>
         </div>
       </div>
 

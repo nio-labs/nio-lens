@@ -49,6 +49,30 @@ struct PinPayload {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    has_update: bool,
+    release_url: String,
+}
+
+fn parse_semver(v: &str) -> (u64, u64, u64) {
+    let clean = v.trim().trim_start_matches('v');
+    let mut parts = clean.split('.').map(|s| {
+        s.split('-')
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0)
+    });
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AskResult {
     session_id: String,
     answer: String,
@@ -186,6 +210,45 @@ fn get_capture_diagnostics() -> CaptureDiagnostics {
 #[tauri::command]
 fn open_privacy_settings() -> Result<(), String> {
     launch_privacy_settings()
+}
+
+#[tauri::command]
+async fn check_for_update() -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    let resp = client
+        .get("https://api.github.com/repos/nio-labs/nio-lens/releases/latest")
+        .header("User-Agent", format!("NioLens/{current}"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub Releases returned HTTP {}", resp.status()));
+    }
+
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse release metadata: {e}"))?;
+    let tag = body["tag_name"].as_str().unwrap_or(&current);
+    let latest = tag.trim_start_matches('v').to_string();
+    let release_url = body["html_url"]
+        .as_str()
+        .unwrap_or("https://github.com/nio-labs/nio-lens/releases/latest")
+        .to_string();
+
+    Ok(UpdateInfo {
+        has_update: parse_semver(&latest) > parse_semver(&current),
+        current_version: current,
+        latest_version: latest,
+        release_url,
+    })
 }
 
 #[tauri::command]
@@ -795,10 +858,17 @@ async fn run_watch_tick(app: &AppHandle) {
             "niolens://watch-alert",
             WatchAlert {
                 session_id: session_id.clone(),
-                summary: title,
+                summary: title.clone(),
             },
         );
         let _ = app.emit("niolens://open-session", session_id);
+        if storage
+            .get_settings()
+            .map(|s| s.auto_pin_watch)
+            .unwrap_or(false)
+        {
+            let _ = pin_card(app.clone(), title, answer, cfg.model);
+        }
     }
 }
 
@@ -905,6 +975,7 @@ pub fn run() {
             list_agy_models,
             get_capture_diagnostics,
             open_privacy_settings,
+            check_for_update,
             start_capture,
             open_image_in_overlay,
             load_image_bytes_in_overlay,
@@ -932,4 +1003,16 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running NioLens");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_release_semver_tags() {
+        assert!(parse_semver("v0.4.1") > parse_semver("0.4.0"));
+        assert!(parse_semver("v0.5.0") > parse_semver("0.4.9"));
+        assert_eq!(parse_semver("v0.4.1"), parse_semver("0.4.1"));
+    }
 }

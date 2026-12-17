@@ -66,6 +66,8 @@ pub struct LensSettings {
     pub idle_unload_minutes: u32,
     #[serde(default = "default_presets")]
     pub presets: Vec<OverlayPreset>,
+    #[serde(default)]
+    pub auto_pin_watch: bool,
 }
 
 impl Default for LensSettings {
@@ -76,6 +78,7 @@ impl Default for LensSettings {
             agy_model: None,
             idle_unload_minutes: 5,
             presets: default_presets(),
+            auto_pin_watch: false,
         }
     }
 }
@@ -330,6 +333,9 @@ impl StorageState {
                         settings.presets = parsed;
                     }
                 }
+                "auto_pin_watch" => {
+                    settings.auto_pin_watch = row.1 == "true";
+                }
                 _ => {}
             }
         }
@@ -352,6 +358,14 @@ impl StorageState {
                 settings.idle_unload_minutes.to_string(),
             ),
             ("presets", presets_json),
+            (
+                "auto_pin_watch",
+                if settings.auto_pin_watch {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                },
+            ),
         ];
         for (k, v) in pairs {
             conn.execute(
@@ -396,6 +410,7 @@ mod tests {
                 label: "Code Review".to_string(),
                 prompt: "Review this code snippet.".to_string(),
             }],
+            auto_pin_watch: true,
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
@@ -405,6 +420,7 @@ mod tests {
         assert_eq!(loaded.idle_unload_minutes, 10);
         assert_eq!(loaded.presets.len(), 1);
         assert_eq!(loaded.presets[0].label, "Code Review");
+        assert!(loaded.auto_pin_watch);
 
         db.delete_session("s1").expect("delete session");
         assert!(db.list_sessions(10).expect("list after delete").is_empty());
