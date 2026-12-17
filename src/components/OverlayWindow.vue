@@ -31,6 +31,13 @@ interface AskResult {
   ocrText: string;
 }
 
+interface AgentInfo {
+  id: string;
+  label: string;
+  command: string;
+  installed: boolean;
+}
+
 interface Box {
   x: number;
   y: number;
@@ -46,7 +53,8 @@ const startPt = ref<{ x: number; y: number } | null>(null);
 const box = ref<Box | null>(null);
 
 const prompt = ref("");
-const model = ref<"mink-s" | "mink">("mink-s");
+const model = ref<string>("mink-s");
+const installedAgents = ref<AgentInfo[]>([]);
 const asking = ref(false);
 const answer = ref("");
 const sessionId = ref<string | null>(null);
@@ -162,8 +170,9 @@ async function handleAsk(customPrompt?: string) {
   asking.value = true;
   answer.value = "";
   sessionId.value = null;
-  statusNote.value =
-    model.value === "mink"
+  statusNote.value = model.value.startsWith("agent:")
+    ? `Running ${model.value.replace("agent:", "")}...`
+    : model.value === "mink"
       ? "Reading screen (OCR) → Mink (Web Scout)..."
       : "Reading screen (OCR) → Mink S...";
 
@@ -207,6 +216,12 @@ function onKeyDown(e: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener("keydown", onKeyDown);
+  try {
+    const list = await invoke<AgentInfo[]>("list_agents");
+    installedAgents.value = list.filter((a) => a.installed);
+  } catch {
+    installedAgents.value = [];
+  }
   unlistenFrame = await listen<FreezeFramePayload>("niolens://freeze-frame", (e) => {
     resetSelection();
     frame.value = e.payload;
@@ -333,15 +348,21 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <button
-          type="button"
-          @click="model = model === 'mink-s' ? 'mink' : 'mink-s'"
-          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
-          :class="model === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
+        <select
+          v-model="model"
+          class="rounded border bg-background text-foreground px-2 py-1 text-[11px]"
         >
-          <GlobeAltIcon class="h-3 w-3" />
-          {{ model === "mink" ? "Mink Web" : "Mink S" }}
-        </button>
+          <option value="mink-s" class="bg-background text-foreground">Mink S (Offline)</option>
+          <option value="mink" class="bg-background text-foreground">Mink (Web Scout)</option>
+          <option
+            v-for="ag in installedAgents"
+            :key="ag.id"
+            :value="`agent:${ag.id}`"
+            class="bg-background text-foreground"
+          >
+            {{ ag.label }} ({{ ag.command }})
+          </option>
+        </select>
       </div>
 
       <p v-if="statusNote" class="text-[11px] text-muted-foreground">{{ statusNote }}</p>

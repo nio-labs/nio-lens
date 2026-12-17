@@ -28,10 +28,18 @@ interface LensSettings {
   idleUnloadMinutes: number;
 }
 
+interface AgentInfo {
+  id: string;
+  label: string;
+  command: string;
+  installed: boolean;
+}
+
 interface AppStatus {
   version: string;
   cache: CacheStats;
   settings: LensSettings;
+  agents: AgentInfo[];
 }
 
 interface SessionSummary {
@@ -78,7 +86,7 @@ const activeSessionId = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
 
 const followUpPrompt = ref("");
-const chatModel = ref<"mink-s" | "mink">("mink-s");
+const chatModel = ref<string>("mink-s");
 const sending = ref(false);
 const streamingAnswer = ref("");
 const activeRequestId = ref<string | null>(null);
@@ -133,7 +141,7 @@ async function selectSession(id: string) {
   activeTab.value = "chat";
   const session = sessions.value.find((s) => s.id === id);
   if (session) {
-    chatModel.value = session.model === "mink" ? "mink" : "mink-s";
+    chatModel.value = session.model || "mink-s";
   }
   messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: id });
 }
@@ -368,15 +376,21 @@ onUnmounted(() => {
           </div>
 
           <form class="p-3 border-t flex items-center gap-2" @submit.prevent="handleSendFollowUp">
-            <button
-              type="button"
-              @click="chatModel = chatModel === 'mink-s' ? 'mink' : 'mink-s'"
-              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-2 text-xs hover:bg-secondary"
-              :class="chatModel === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
+            <select
+              v-model="chatModel"
+              class="rounded-md border bg-background text-foreground px-2.5 py-2 text-xs"
             >
-              <GlobeAltIcon class="h-3.5 w-3.5" />
-              {{ chatModel === "mink" ? "Mink Web" : "Mink S" }}
-            </button>
+              <option value="mink-s" class="bg-background text-foreground">Mink S</option>
+              <option value="mink" class="bg-background text-foreground">Mink Web</option>
+              <option
+                v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
+                :key="ag.id"
+                :value="`agent:${ag.id}`"
+                class="bg-background text-foreground"
+              >
+                {{ ag.label }}
+              </option>
+            </select>
             <input
               v-model="followUpPrompt"
               type="text"
@@ -445,6 +459,14 @@ onUnmounted(() => {
               </option>
               <option value="mink" class="bg-background text-foreground">
                 Mink (0.5B Scout + Web Scout live lookup)
+              </option>
+              <option
+                v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
+                :key="ag.id"
+                :value="`agent:${ag.id}`"
+                class="bg-background text-foreground"
+              >
+                {{ ag.label }} ({{ ag.command }} CLI)
               </option>
             </select>
           </div>
@@ -515,6 +537,27 @@ onUnmounted(() => {
             </div>
             <div class="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
               <div class="h-full bg-primary transition-all" :style="{ width: `${downloadPercent}%` }" />
+            </div>
+          </div>
+        </div>
+
+        <div v-if="status" class="rounded-lg border bg-card p-4 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">Detected CLI Agent Bridges</span>
+            <span class="text-muted-foreground">
+              {{ status.agents.filter((a) => a.installed).length }} / {{ status.agents.length }} installed
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div
+              v-for="ag in status.agents"
+              :key="ag.id"
+              class="flex items-center justify-between rounded border px-2.5 py-1.5"
+            >
+              <span>{{ ag.label }} <span class="text-muted-foreground">({{ ag.command }})</span></span>
+              <span :class="ag.installed ? 'text-primary' : 'text-muted-foreground'">
+                {{ ag.installed ? "Ready" : "Not found" }}
+              </span>
             </div>
           </div>
         </div>

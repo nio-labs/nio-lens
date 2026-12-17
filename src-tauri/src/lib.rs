@@ -1,8 +1,10 @@
+mod agents;
 mod capture;
 mod nioxs;
 mod ocr;
 mod storage;
 
+use agents::AgentInfo;
 use capture::{
     CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
     copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png,
@@ -30,6 +32,7 @@ struct AppStatus {
     version: String,
     cache: CacheStats,
     settings: LensSettings,
+    agents: Vec<AgentInfo>,
 }
 
 #[derive(Serialize)]
@@ -97,7 +100,13 @@ fn niolens_status(storage: State<'_, StorageState>) -> Result<AppStatus, String>
         version: env!("CARGO_PKG_VERSION").to_string(),
         cache: nioxs::model_cache_stats(),
         settings,
+        agents: agents::list_agents(),
     })
+}
+
+#[tauri::command]
+fn list_agents() -> Vec<AgentInfo> {
+    agents::list_agents()
 }
 
 #[tauri::command]
@@ -196,22 +205,27 @@ async fn ask_selection(
         _ => storage.get_settings()?.default_model,
     };
 
-    let user_content = if ocr_text.trim().is_empty() {
-        prompt.clone()
+    let answer = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
+        agents::run_agent_stream(&app, &request_id, agent_id, &prompt, &ocr_text, Some(&png))
+            .await?
     } else {
-        format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}")
-    };
+        let user_content = if ocr_text.trim().is_empty() {
+            prompt.clone()
+        } else {
+            format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}")
+        };
 
-    let answer = nioxs::chat_stream(
-        &app,
-        &request_id,
-        &selected_model,
-        vec![OutgoingMessage {
-            role: "user".to_string(),
-            content: user_content,
-        }],
-    )
-    .await?;
+        nioxs::chat_stream(
+            &app,
+            &request_id,
+            &selected_model,
+            vec![OutgoingMessage {
+                role: "user".to_string(),
+                content: user_content,
+            }],
+        )
+        .await?
+    };
 
     let session_id = format!(
         "s-{}",
@@ -299,29 +313,45 @@ async fn send_chat_message(
     let history = storage.get_messages(&session_id)?;
 
     let active_model = model.unwrap_or(session.model);
-    let mut outgoing = Vec::with_capacity(history.len() + 1);
-
-    if !session.ocr_text.trim().is_empty() {
+    let answer = if let Some(agent_id) = active_model.strip_prefix("agent:") {
+        let mut transcript = String::new();
+        for msg in &history {
+            transcript.push_str(&format!("{}: {}\n\n", msg.role, msg.content));
+        }
+        transcript.push_str(&format!("user: {prompt}"));
+        agents::run_agent_stream(
+            &app,
+            &request_id,
+            agent_id,
+            &transcript,
+            &session.ocr_text,
+            None,
+        )
+        .await?
+    } else {
+        let mut outgoing = Vec::with_capacity(history.len() + 1);
+        if !session.ocr_text.trim().is_empty() {
+            outgoing.push(OutgoingMessage {
+                role: "user".to_string(),
+                content: format!(
+                    "Initial screen capture context (OCR):\n```\n{}\n```",
+                    session.ocr_text
+                ),
+            });
+        }
+        for msg in history {
+            outgoing.push(OutgoingMessage {
+                role: msg.role,
+                content: msg.content,
+            });
+        }
         outgoing.push(OutgoingMessage {
             role: "user".to_string(),
-            content: format!(
-                "Initial screen capture context (OCR):\n```\n{}\n```",
-                session.ocr_text
-            ),
+            content: prompt.clone(),
         });
-    }
-    for msg in history {
-        outgoing.push(OutgoingMessage {
-            role: msg.role,
-            content: msg.content,
-        });
-    }
-    outgoing.push(OutgoingMessage {
-        role: "user".to_string(),
-        content: prompt.clone(),
-    });
 
-    let answer = nioxs::chat_stream(&app, &request_id, &active_model, outgoing).await?;
+        nioxs::chat_stream(&app, &request_id, &active_model, outgoing).await?
+    };
     storage.append_message(&session_id, "user", &prompt)?;
     storage.append_message(&session_id, "assistant", &answer)?;
     Ok(answer)
@@ -428,6 +458,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             niolens_status,
+            list_agents,
             start_capture,
             cancel_capture,
             copy_selection_image,
