@@ -4,12 +4,19 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to npm (e.g. v0.3.6)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   publish-tauri:
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -58,18 +65,24 @@ jobs:
   publish-npm:
     needs: publish-tauri
     runs-on: ubuntu-latest
-    if: ${{ vars.ENABLE_NPM_PUBLISH != 'false' }}
+    if: ${{ always() && (needs.publish-tauri.result == 'success' || github.event_name == 'workflow_dispatch') && vars.ENABLE_NPM_PUBLISH != 'false' }}
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
       - name: Publish @nio-labs/nio-lens to npm
-        if: ${{ env.NODE_AUTH_TOKEN != '' }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret is empty or not configured" >&2
+            exit 1
+          fi
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
           npm version "$VERSION" --no-git-tag-version --allow-same-version
           npm publish --access public
