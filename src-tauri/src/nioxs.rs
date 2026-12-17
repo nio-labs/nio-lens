@@ -1,8 +1,14 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
+use tokio::net::TcpStream;
+use tokio::process::{Child, Command};
 
 pub const MINK_S_FILENAME: &str = "mink-s-reflex-0.5b-iq3_xxs.gguf";
 pub const MINK_S_URL: &str =
@@ -28,6 +34,103 @@ const MINK_LORAS: &[(&str, &str)] = &[
 ];
 
 pub const NIOXS_GATEWAY_URL: &str = "http://127.0.0.1:7460/v1/chat/completions";
+pub const NIOXS_ADDR: &str = "127.0.0.1:7460";
+
+/// Tracks a NioXS gateway process spawned by NioLens so it can be reaped when idle.
+#[derive(Default)]
+pub struct ManagedNioxsState {
+    pub child: Mutex<Option<Child>>,
+    pub last_used_ms: AtomicU64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn find_nioxs_binary() -> Option<PathBuf> {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(if cfg!(windows) { "nioxs.exe" } else { "nioxs" });
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    let bin_name = if cfg!(windows) { "nioxs.exe" } else { "nioxs" };
+    [
+        home.join(".nioxs").join("bin").join(bin_name),
+        home.join(".cargo").join("bin").join(bin_name),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+/// Ensures the local `nioxs` gateway is listening on `127.0.0.1:7460`, auto-spawning if installed.
+pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), String> {
+    managed.last_used_ms.store(now_ms(), Ordering::Relaxed);
+
+    if TcpStream::connect(NIOXS_ADDR).await.is_ok() {
+        return Ok(());
+    }
+
+    let Some(bin) = find_nioxs_binary() else {
+        return Err(
+            "Could not reach local NioXS gateway (127.0.0.1:7460) and `nioxs` was not found on PATH."
+                .to_string(),
+        );
+    };
+
+    {
+        let mut guard = managed
+            .child
+            .lock()
+            .map_err(|_| "Managed NioXS lock poisoned".to_string())?;
+        if guard.is_none() {
+            let child = Command::new(&bin)
+                .args(["serve", "--port", "7460"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Failed to auto-start `nioxs`: {e}"))?;
+            *guard = Some(child);
+        }
+    }
+
+    for _ in 0..20 {
+        if TcpStream::connect(NIOXS_ADDR).await.is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+
+    Err("Auto-started `nioxs`, but 127.0.0.1:7460 did not become ready in time.".to_string())
+}
+
+/// Stops any managed `nioxs` child process if it has been idle longer than `idle_minutes`.
+pub fn reap_if_idle(managed: &ManagedNioxsState, idle_minutes: u32) {
+    let idle_ms = u64::from(idle_minutes.max(1)) * 60_000;
+    let last = managed.last_used_ms.load(Ordering::Relaxed);
+    if last == 0 || now_ms().saturating_sub(last) < idle_ms {
+        return;
+    }
+    stop_managed_nioxs(managed);
+}
+
+/// Terminates any `nioxs` process spawned by NioLens.
+pub fn stop_managed_nioxs(managed: &ManagedNioxsState) {
+    if let Ok(mut guard) = managed.child.lock()
+        && let Some(mut child) = guard.take()
+    {
+        let _ = child.start_kill();
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

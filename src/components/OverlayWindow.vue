@@ -5,14 +5,17 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
+  BookmarkIcon,
   ChatBubbleLeftRightIcon,
   DocumentDuplicateIcon,
   DocumentTextIcon,
   MicrophoneIcon,
   PaperAirplaneIcon,
+  PhotoIcon,
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
+import MarkdownMessage from "./MarkdownMessage.vue";
 
 interface FreezeFramePayload {
   width: number;
@@ -66,6 +69,7 @@ const agyModels = ref<AgyModelOption[]>([]);
 const installedAgents = ref<AgentInfo[]>([]);
 const asking = ref(false);
 const answer = ref("");
+const pinnedAnswer = ref<string | null>(null);
 const sessionId = ref<string | null>(null);
 const statusNote = ref<string | null>(null);
 const needsOcrInstall = ref(false);
@@ -272,8 +276,38 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+async function handleOpenImage() {
+  try {
+    await invoke<boolean>("open_image_in_overlay");
+  } catch (err) {
+    statusNote.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handlePaste(e: ClipboardEvent) {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (!file) continue;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      await invoke("load_image_bytes_in_overlay", { bytes: Array.from(buf) });
+      return;
+    }
+  }
+}
+
+async function handleDrop(e: DragEvent) {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file || !file.type.startsWith("image/")) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  await invoke("load_image_bytes_in_overlay", { bytes: Array.from(buf) });
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("paste", handlePaste);
   try {
     const [list, settings] = await Promise.all([
       invoke<AgentInfo[]>("list_agents"),
@@ -314,6 +348,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeyDown);
+  window.removeEventListener("paste", handlePaste);
   unlistenFrame?.();
   unlistenToken?.();
   unlistenSettings?.();
@@ -326,6 +361,8 @@ onUnmounted(() => {
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
+    @dragover.prevent
+    @drop.prevent="handleDrop"
   >
     <img
       v-if="frame"
@@ -348,10 +385,36 @@ onUnmounted(() => {
 
     <div
       v-if="!box"
-      class="pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 rounded-full border bg-card/90 px-4 py-1.5 text-xs text-foreground shadow-lg"
+      data-toolbar
+      class="fixed top-5 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full border bg-card/90 px-4 py-1.5 text-xs text-foreground shadow-lg cursor-default"
     >
-      <span v-if="frame?.isSample" class="text-amber-400 mr-1.5">[Sample Overlay]</span>
-      Drag to select a region · Press <kbd class="font-mono text-primary">Esc</kbd> to cancel
+      <span v-if="frame?.isSample" class="text-amber-400">[Sample Overlay]</span>
+      <span>Drag to select · Drop or <kbd class="font-mono text-primary">Ctrl+V</kbd> image · <kbd class="font-mono text-primary">Esc</kbd> cancel</span>
+      <button
+        type="button"
+        @click="handleOpenImage"
+        class="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] hover:bg-secondary/80"
+      >
+        <PhotoIcon class="h-3 w-3" /> Open Image
+      </button>
+    </div>
+
+    <div
+      v-if="pinnedAnswer"
+      data-toolbar
+      class="fixed bottom-4 right-4 z-50 w-96 max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2 cursor-default"
+    >
+      <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+        <span class="inline-flex items-center gap-1 text-primary font-medium">
+          <BookmarkIcon class="h-3 w-3" /> Pinned Answer
+        </span>
+        <button type="button" @click="pinnedAnswer = null" class="hover:text-foreground">
+          <XMarkIcon class="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div class="max-h-56 overflow-y-auto">
+        <MarkdownMessage :content="pinnedAnswer" />
+      </div>
     </div>
 
     <div
@@ -511,10 +574,17 @@ onUnmounted(() => {
 
       <div
         v-if="answer"
-        class="max-h-56 overflow-y-auto rounded-md border bg-background/90 p-2.5 text-xs whitespace-pre-wrap leading-relaxed space-y-2"
+        class="max-h-56 overflow-y-auto rounded-md border bg-background/90 p-2.5 space-y-2"
       >
-        <div>{{ answer }}</div>
+        <MarkdownMessage :content="answer" />
         <div class="flex justify-end gap-1.5 pt-1">
+          <button
+            type="button"
+            @click="pinnedAnswer = answer"
+            class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-[11px] hover:bg-secondary/80"
+          >
+            <BookmarkIcon class="h-3 w-3" /> Pin
+          </button>
           <button
             type="button"
             @click="copyAnswer"

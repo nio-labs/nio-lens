@@ -6,13 +6,13 @@ mod storage;
 
 use agents::{AgentInfo, AgyModelOption};
 use capture::{
-    CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
-    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png, sample_test_frame,
-    to_data_url,
+    CropRect, FreezeFramePayload, FreezeFrameState, capture_monitor_near, copy_image_to_clipboard,
+    copy_text_to_clipboard, crop_region, encode_png, sample_test_frame, to_data_url,
 };
-use nioxs::{CacheStats, OutgoingMessage};
+use nioxs::{CacheStats, ManagedNioxsState, OutgoingMessage};
 use serde::Serialize;
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 use storage::{ChatMessage, LensSettings, SessionSummary, StorageState, default_db_path};
 use tauri::{
@@ -65,11 +65,11 @@ fn parse_shortcut_label(label: &str) -> Result<Shortcut, String> {
     }
 }
 
-fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
-    let (frame, is_sample) = match capture_primary_monitor() {
-        Ok(img) => (img, false),
-        Err(_) => (sample_test_frame(), true),
-    };
+fn show_overlay_with_frame(
+    app: &AppHandle,
+    frame: image::RgbaImage,
+    is_sample: bool,
+) -> Result<(), String> {
     let payload = FreezeFramePayload {
         width: frame.width(),
         height: frame.height(),
@@ -95,6 +95,54 @@ fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
+    let cursor = app
+        .cursor_position()
+        .ok()
+        .map(|p| (p.x.round() as i32, p.y.round() as i32));
+    let (frame, is_sample) = match capture_monitor_near(cursor) {
+        Ok(img) => (img, false),
+        Err(_) => (sample_test_frame(), true),
+    };
+    show_overlay_with_frame(app, frame, is_sample)
+}
+
+#[tauri::command]
+async fn open_image_in_overlay(app: AppHandle) -> Result<bool, String> {
+    let picked = tokio::task::spawn_blocking({
+        let app = app.clone();
+        move || {
+            use tauri_plugin_dialog::DialogExt;
+            app.dialog()
+                .file()
+                .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                .blocking_pick_file()
+        }
+    })
+    .await
+    .map_err(|e| format!("File picker failed: {e}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(false);
+    };
+    let path = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid image path: {e}"))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+    let dyn_img = image::load_from_memory(&bytes).map_err(|e| format!("Unsupported image: {e}"))?;
+    show_overlay_with_frame(&app, dyn_img.to_rgba8(), false)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn load_image_bytes_in_overlay(app: AppHandle, bytes: Vec<u8>) -> Result<(), String> {
+    let dyn_img =
+        image::load_from_memory(&bytes).map_err(|e| format!("Unsupported image bytes: {e}"))?;
+    show_overlay_with_frame(&app, dyn_img.to_rgba8(), false)
 }
 
 #[tauri::command]
@@ -230,6 +278,7 @@ async fn ask_selection(
     app: AppHandle,
     state: State<'_, FreezeFrameState>,
     storage: State<'_, StorageState>,
+    managed_nioxs: State<'_, ManagedNioxsState>,
     rect: CropRect,
     prompt: String,
     request_id: String,
@@ -261,6 +310,7 @@ async fn ask_selection(
         )
         .await?
     } else {
+        nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let user_content = if ocr_text.trim().is_empty() {
             prompt.clone()
         } else {
@@ -351,9 +401,11 @@ fn continue_in_chat(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn send_chat_message(
     app: AppHandle,
     storage: State<'_, StorageState>,
+    managed_nioxs: State<'_, ManagedNioxsState>,
     session_id: String,
     prompt: String,
     request_id: String,
@@ -385,6 +437,7 @@ async fn send_chat_message(
         )
         .await?
     } else {
+        nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let mut outgoing = Vec::with_capacity(history.len() + 1);
         if !session.ocr_text.trim().is_empty() {
             outgoing.push(OutgoingMessage {
@@ -453,6 +506,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(FreezeFrameState::default())
+        .manage(ManagedNioxsState::default())
         .manage(storage)
         .manage(ActiveHotkeyState {
             shortcut: Mutex::new(initial_shortcut),
@@ -497,6 +551,8 @@ pub fn run() {
                         }
                     }
                     "quit" => {
+                        let managed = app.state::<ManagedNioxsState>();
+                        nioxs::stop_managed_nioxs(&managed);
                         app.exit(0);
                     }
                     _ => {}
@@ -512,6 +568,21 @@ pub fn run() {
             }
 
             let _ = app.global_shortcut().register(initial_shortcut);
+
+            let reaper_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(30));
+                loop {
+                    ticker.tick().await;
+                    let idle_mins = reaper_handle
+                        .state::<StorageState>()
+                        .get_settings()
+                        .map(|s| s.idle_unload_minutes)
+                        .unwrap_or(5);
+                    let managed = reaper_handle.state::<ManagedNioxsState>();
+                    nioxs::reap_if_idle(&managed, idle_mins);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -519,6 +590,8 @@ pub fn run() {
             list_agents,
             list_agy_models,
             start_capture,
+            open_image_in_overlay,
+            load_image_bytes_in_overlay,
             cancel_capture,
             copy_selection_image,
             save_selection_image,

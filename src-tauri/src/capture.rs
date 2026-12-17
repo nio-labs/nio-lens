@@ -28,22 +28,32 @@ pub struct FreezeFramePayload {
     pub is_sample: bool,
 }
 
-/// Captures the primary monitor (or first available monitor) as an RGBA image.
-pub fn capture_primary_monitor() -> Result<RgbaImage, String> {
-    if let Ok(monitors) = xcap::Monitor::all()
-        && let Some(monitor) = monitors
-            .iter()
-            .find(|m| m.is_primary().unwrap_or(false))
+/// Captures the monitor containing `(cursor_x, cursor_y)` if provided, else primary monitor.
+pub fn capture_monitor_near(cursor: Option<(i32, i32)>) -> Result<RgbaImage, String> {
+    if let Ok(monitors) = xcap::Monitor::all() {
+        let by_cursor = cursor.and_then(|(cx, cy)| {
+            monitors.iter().find(|m| {
+                let (mx, my) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+                let (mw, mh) = (
+                    m.width().unwrap_or(0) as i32,
+                    m.height().unwrap_or(0) as i32,
+                );
+                cx >= mx && cx < mx + mw && cy >= my && cy < my + mh
+            })
+        });
+        if let Some(monitor) = by_cursor
+            .or_else(|| monitors.iter().find(|m| m.is_primary().unwrap_or(false)))
             .or_else(|| monitors.first())
-    {
-        match monitor.capture_image() {
-            Ok(img) => return Ok(img),
-            Err(err) => {
-                #[cfg(target_os = "linux")]
-                if let Ok(fallback) = linux_x11_or_cli_fallback() {
-                    return Ok(fallback);
+        {
+            match monitor.capture_image() {
+                Ok(img) => return Ok(img),
+                Err(err) => {
+                    #[cfg(target_os = "linux")]
+                    if let Ok(fallback) = linux_x11_or_cli_fallback() {
+                        return Ok(fallback);
+                    }
+                    return Err(format!("Screen capture failed: {err}"));
                 }
-                return Err(format!("Screen capture failed: {err}"));
             }
         }
     }

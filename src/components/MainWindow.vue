@@ -11,9 +11,11 @@ import {
   Cog6ToothIcon,
   MicrophoneIcon,
   PaperAirplaneIcon,
+  PhotoIcon,
   TrashIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
+import MarkdownMessage from "./MarkdownMessage.vue";
 
 interface CacheStats {
   modelsDir: string;
@@ -189,6 +191,15 @@ async function handleCaptureNow() {
   notice.value = null;
   try {
     await invoke("start_capture");
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleOpenImage() {
+  notice.value = null;
+  try {
+    await invoke<boolean>("open_image_in_overlay");
   } catch (err) {
     notice.value = err instanceof Error ? err.message : String(err);
   }
@@ -429,21 +440,21 @@ onUnmounted(() => {
             <div
               v-for="msg in messages"
               :key="msg.id"
-              class="rounded-lg p-3 text-xs whitespace-pre-wrap leading-relaxed"
+              class="rounded-lg p-3 text-xs"
               :class="msg.role === 'user' ? 'ml-12 bg-secondary text-foreground' : 'mr-8 border bg-card'"
             >
               <p class="text-[10px] font-medium uppercase text-muted-foreground mb-1">
                 {{ msg.role }}
               </p>
-              {{ msg.content }}
+              <MarkdownMessage :content="msg.content" />
             </div>
 
             <div
               v-if="streamingAnswer"
-              class="mr-8 rounded-lg border bg-card p-3 text-xs whitespace-pre-wrap leading-relaxed"
+              class="mr-8 rounded-lg border bg-card p-3 text-xs"
             >
               <p class="text-[10px] font-medium uppercase text-primary mb-1">assistant</p>
-              {{ streamingAnswer }}
+              <MarkdownMessage :content="streamingAnswer" />
             </div>
           </div>
 
@@ -517,8 +528,17 @@ onUnmounted(() => {
               Active backend: {{ status.settings.defaultModel }}
             </p>
           </div>
-          <div v-if="status && status.settings.defaultModel === 'mink-s' && !status.cache.minkSReady" class="pt-2">
+          <div class="flex items-center gap-2 pt-1">
             <button
+              type="button"
+              @click="handleOpenImage"
+              class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-secondary"
+            >
+              <PhotoIcon class="h-3.5 w-3.5" />
+              Open Image
+            </button>
+            <button
+              v-if="status && status.settings.defaultModel === 'mink-s' && !status.cache.minkSReady"
               type="button"
               :disabled="downloadingModel !== null"
               @click="handleDownload('mink-s')"
