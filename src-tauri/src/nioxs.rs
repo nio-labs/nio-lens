@@ -331,7 +331,7 @@ async fn download_single_artifact(
 pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
     let artifacts = artifact_list_for_model(model_id)?;
     let client = reqwest::Client::builder()
-        .user_agent("nio-lens/0.4.3")
+        .user_agent(concat!("nio-lens/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
     let primary_count = if model_id == "mink" { 2 } else { 1 };

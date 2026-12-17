@@ -855,69 +855,88 @@ onUnmounted(() => {
             </div>
 
             <div
-              v-if="streamingAnswer"
+              v-if="streamingAnswer || sending"
               class="mr-8 rounded-lg border bg-card p-3 text-xs"
             >
-              <p class="text-[10px] font-medium uppercase text-primary mb-1">assistant</p>
-              <MarkdownMessage :content="streamingAnswer" />
+              <div class="flex items-center gap-2 mb-1">
+                <p class="text-[10px] font-medium uppercase text-primary">assistant</p>
+                <span v-if="sending" class="relative flex h-2 w-2">
+                  <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75"></span>
+                  <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
+                </span>
+              </div>
+              <MarkdownMessage v-if="streamingAnswer" :content="streamingAnswer" />
+              <div v-else class="flex items-center gap-2 text-muted-foreground">
+                <ArrowPathIcon class="h-3.5 w-3.5 animate-spin text-primary" />
+                <span>Thinking…</span>
+              </div>
             </div>
           </div>
 
-          <form class="p-3 border-t flex items-center gap-2" @submit.prevent="handleSendFollowUp">
-            <select
-              v-model="chatModel"
-              class="h-9 rounded-md border bg-background text-foreground px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-            >
-              <option value="mink-s" class="bg-background text-foreground">Mink S</option>
-              <option value="mink" class="bg-background text-foreground">Mink</option>
-              <option
-                v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
-                :key="ag.id"
-                :value="`agent:${ag.id}`"
-                class="bg-background text-foreground"
-              >
-                {{ ag.label }}
-              </option>
-            </select>
-            <select
-              v-if="chatModel === 'agent:agy' && agyModels.length > 0"
-              v-model="chatAgyModel"
-              class="h-9 max-w-[175px] rounded-md border bg-background text-foreground px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-            >
-              <option value="" class="bg-background text-foreground">AGY Default</option>
-              <option
-                v-for="m in agyModels"
-                :key="m.id"
-                :value="m.id"
-                class="bg-background text-foreground"
-              >
-                {{ m.label }}
-              </option>
-            </select>
-            <input
-              v-model="followUpPrompt"
-              type="text"
-              placeholder="Ask a follow-up..."
-              class="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-            />
-            <button
-              type="button"
-              title="Voice input (Ctrl+Space)"
-              @click="toggleVoice(); if (voiceError) notice = voiceError;"
-              class="h-9 inline-flex items-center justify-center rounded-md border px-2.5 text-xs hover:bg-secondary"
-              :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
-            >
-              <MicrophoneIcon class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="submit"
-              :disabled="sending"
-              class="h-9 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-            >
-              <ArrowPathIcon v-if="sending" class="h-3.5 w-3.5 animate-spin" />
-              <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
-              Send
-            </button>
+          <form class="p-3 border-t shrink-0" @submit.prevent="handleSendFollowUp">
+            <div class="rounded-xl border bg-background/90 p-2.5 space-y-2 focus-within:border-primary/60 focus-within:ring-1 focus-within:ring-primary/30 transition">
+              <textarea
+                v-model="followUpPrompt"
+                rows="2"
+                placeholder="Ask a follow-up… (Enter to send, Shift+Enter for new line)"
+                @keydown.enter.exact.prevent="handleSendFollowUp"
+                class="w-full resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+              ></textarea>
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <select
+                    v-model="chatModel"
+                    class="h-7 rounded-md border bg-background text-foreground px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-ring"
+                  >
+                    <option value="mink-s" class="bg-background text-foreground">Mink S</option>
+                    <option value="mink" class="bg-background text-foreground">Mink</option>
+                    <option
+                      v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
+                      :key="ag.id"
+                      :value="`agent:${ag.id}`"
+                      class="bg-background text-foreground"
+                    >
+                      {{ ag.label }}
+                    </option>
+                  </select>
+                  <select
+                    v-if="chatModel === 'agent:agy' && agyModels.length > 0"
+                    v-model="chatAgyModel"
+                    class="h-7 max-w-[230px] rounded-md border bg-background text-foreground px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-ring"
+                  >
+                    <option value="" class="bg-background text-foreground">AGY Default</option>
+                    <option
+                      v-for="m in agyModels"
+                      :key="m.id"
+                      :value="m.id"
+                      class="bg-background text-foreground"
+                    >
+                      {{ m.label }}
+                    </option>
+                  </select>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    title="Voice input (Ctrl+Space)"
+                    @click="toggleVoice(); if (voiceError) notice = voiceError;"
+                    class="h-7 w-7 inline-flex items-center justify-center rounded-md border text-xs hover:bg-secondary shrink-0"
+                    :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
+                  >
+                    <MicrophoneIcon class="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="submit"
+                    :disabled="sending || !followUpPrompt.trim()"
+                    class="h-7 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 shrink-0"
+                  >
+                    <ArrowPathIcon v-if="sending" class="h-3.5 w-3.5 animate-spin" />
+                    <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
+                    Send
+                  </button>
+                </div>
+              </div>
+            </div>
           </form>
         </div>
 

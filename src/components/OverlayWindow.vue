@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -129,11 +129,45 @@ let unlistenDownload: UnlistenFn | null = null;
 
 const hasSelection = computed(() => Boolean(box.value && box.value.width >= 8 && box.value.height >= 8));
 
+const toolbarRef = ref<HTMLElement | null>(null);
+const toolbarSize = ref({ width: 440, height: 240 });
+let toolbarObserver: ResizeObserver | null = null;
+
+watch(toolbarRef, (el) => {
+  toolbarObserver?.disconnect();
+  toolbarObserver = null;
+  if (!el) return;
+  const update = () => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      toolbarSize.value = { width: rect.width, height: rect.height };
+    }
+  };
+  update();
+  toolbarObserver = new ResizeObserver(update);
+  toolbarObserver.observe(el);
+});
+
 const toolbarStyle = computed(() => {
   if (!box.value) return {};
-  const top = Math.min(window.innerHeight - 200, box.value.y + box.value.height + 10);
-  const left = Math.max(12, Math.min(window.innerWidth - 450, box.value.x));
-  return { top: `${Math.max(12, top)}px`, left: `${left}px` };
+  const margin = 12;
+  const maxW = Math.max(240, window.innerWidth - margin * 2);
+  const maxH = Math.max(160, window.innerHeight - margin * 2);
+  const w = Math.min(toolbarSize.value.width || 440, maxW);
+  const h = Math.min(toolbarSize.value.height || 240, maxH);
+
+  const belowTop = box.value.y + box.value.height + 10;
+  const aboveTop = box.value.y - h - 10;
+  let top = belowTop;
+  if (belowTop + h > window.innerHeight - margin) {
+    if (aboveTop >= margin) {
+      top = aboveTop;
+    } else {
+      top = Math.max(margin, window.innerHeight - h - margin);
+    }
+  }
+  const left = Math.max(margin, Math.min(window.innerWidth - w - margin, box.value.x));
+  return { top: `${Math.round(top)}px`, left: `${Math.round(left)}px` };
 });
 
 function toPhysicalCropRect() {
@@ -482,6 +516,7 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("paste", handlePaste);
   window.removeEventListener("focus", pullFreezeFrameIfMissing);
+  toolbarObserver?.disconnect();
   unlistenFrame?.();
   unlistenToken?.();
   unlistenSettings?.();
@@ -535,8 +570,9 @@ onUnmounted(() => {
 
     <div
       v-if="hasSelection && !dragging"
+      ref="toolbarRef"
       data-toolbar
-      class="fixed z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
+      class="fixed z-50 w-[440px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)] overflow-y-auto rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
       :style="toolbarStyle"
     >
       <div class="flex items-center justify-between gap-2">
