@@ -84,5 +84,9 @@ jobs:
           fi
           TAG="${{ inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
+          if npm view "@nio-labs/nio-lens@$VERSION" version >/dev/null 2>&1; then
+            echo "@nio-labs/nio-lens@$VERSION is already published to npm; skipping."
+            exit 0
+          fi
           npm version "$VERSION" --no-git-tag-version --allow-same-version
           npm publish --access public
