@@ -25,7 +25,7 @@
         "title": "NioLens Overlay",
         "visible": false,
         "decorations": false,
-        "transparent": true,
+        "transparent": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "fullscreen": true,
