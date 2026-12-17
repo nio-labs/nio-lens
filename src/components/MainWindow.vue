@@ -9,10 +9,11 @@ import {
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   Cog6ToothIcon,
-  GlobeAltIcon,
+  MicrophoneIcon,
   PaperAirplaneIcon,
   TrashIcon,
 } from "@heroicons/vue/24/outline";
+import { useVoiceInput } from "../composables/useVoiceInput";
 
 interface CacheStats {
   modelsDir: string;
@@ -110,6 +111,14 @@ const settingsForm = ref<LensSettings>({
   idleUnloadMinutes: 5,
 });
 const notice = ref<string | null>(null);
+
+const {
+  supported: voiceSupported,
+  listening: voiceListening,
+  toggle: toggleVoice,
+} = useVoiceInput((text) => {
+  followUpPrompt.value = text;
+});
 
 let unlistenProgress: UnlistenFn | null = null;
 let unlistenSessions: UnlistenFn | null = null;
@@ -450,6 +459,16 @@ onUnmounted(() => {
               placeholder="Ask a follow-up..."
               class="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             />
+            <button
+              v-if="voiceSupported"
+              type="button"
+              title="Voice input"
+              @click="toggleVoice"
+              class="h-9 inline-flex items-center justify-center rounded-md border px-2.5 text-xs hover:bg-secondary"
+              :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
+            >
+              <MicrophoneIcon class="h-3.5 w-3.5" />
+            </button>
             <button
               type="submit"
               :disabled="sending"

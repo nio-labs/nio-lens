@@ -1,10 +1,20 @@
 {
-  "name": "nio-lens",
-  "private": true,
+  "name": "@nio-labs/nio-lens",
   "version": "0.1.0",
-  "description": "NioLens — Lightweight desktop screen-to-AI overlay powered by Mink S & NioXS",
+  "description": "NioLens — Lightweight desktop screen-to-AI overlay powered by Mink S, Mink & CLI Agent Bridges",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "nio-lens": "bin/nio-lens.js",
+    "niolens": "bin/nio-lens.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

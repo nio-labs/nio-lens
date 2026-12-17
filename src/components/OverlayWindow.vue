@@ -8,10 +8,11 @@ import {
   ChatBubbleLeftRightIcon,
   DocumentDuplicateIcon,
   DocumentTextIcon,
-  GlobeAltIcon,
+  MicrophoneIcon,
   PaperAirplaneIcon,
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
+import { useVoiceInput } from "../composables/useVoiceInput";
 
 interface FreezeFramePayload {
   width: number;
@@ -70,6 +71,14 @@ const statusNote = ref<string | null>(null);
 const needsModelDownload = ref<"mink-s" | "mink" | null>(null);
 const downloadingModel = ref(false);
 const activeRequestId = ref<string | null>(null);
+
+const {
+  supported: voiceSupported,
+  listening: voiceListening,
+  toggle: toggleVoice,
+} = useVoiceInput((text) => {
+  prompt.value = text;
+});
 
 let unlistenFrame: UnlistenFn | null = null;
 let unlistenToken: UnlistenFn | null = null;
@@ -245,6 +254,9 @@ async function handleContinueInChat() {
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     void cancelOverlay();
+  } else if (e.ctrlKey && e.code === "Space" && hasSelection.value) {
+    e.preventDefault();
+    toggleVoice();
   }
 }
 
@@ -365,6 +377,16 @@ onUnmounted(() => {
           :placeholder="model === 'mink' ? 'Ask Mink...' : 'Ask about this selection...'"
           class="h-8 flex-1 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
         />
+        <button
+          v-if="voiceSupported"
+          type="button"
+          title="Voice input (Ctrl+Space)"
+          @click="toggleVoice"
+          class="h-8 inline-flex items-center justify-center rounded-md border px-2 text-xs hover:bg-secondary"
+          :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
+        >
+          <MicrophoneIcon class="h-3.5 w-3.5" />
+        </button>
         <button
           type="submit"
           :disabled="asking"
