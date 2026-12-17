@@ -429,9 +429,11 @@ onUnmounted(() => {
             <label class="text-xs font-medium">Global Capture Hotkey</label>
             <select
               v-model="settingsForm.hotkey"
-              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+              class="w-full rounded-md border bg-background text-foreground px-3 py-2 text-xs"
             >
-              <option v-for="hk in HOTKEY_PRESETS" :key="hk" :value="hk">{{ hk }}</option>
+              <option v-for="hk in HOTKEY_PRESETS" :key="hk" :value="hk" class="bg-background text-foreground">
+                {{ hk }}
+              </option>
             </select>
           </div>
 
@@ -439,10 +441,14 @@ onUnmounted(() => {
             <label class="text-xs font-medium">Default Model</label>
             <select
               v-model="settingsForm.defaultModel"
-              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+              class="w-full rounded-md border bg-background text-foreground px-3 py-2 text-xs"
             >
-              <option value="mink-s">Mink S (Fast offline OCR + code triage)</option>
-              <option value="mink">Mink (0.5B Scout + Web Scout live lookup)</option>
+              <option value="mink-s" class="bg-background text-foreground">
+                Mink S (Fast offline OCR + code triage)
+              </option>
+              <option value="mink" class="bg-background text-foreground">
+                Mink (0.5B Scout + Web Scout live lookup)
+              </option>
             </select>
           </div>
 
