@@ -1,5 +1,11 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
+use image::{
+    ImageEncoder, RgbaImage,
+    codecs::{
+        jpeg::JpegEncoder,
+        png::{CompressionType, FilterType, PngEncoder},
+    },
+};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::sync::Mutex;
@@ -156,10 +162,11 @@ pub fn sample_test_frame() -> RgbaImage {
     img
 }
 
-/// Encodes an RGBA image to PNG bytes.
+/// Encodes an RGBA image to lossless PNG bytes using fast compression.
 pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    let encoder = PngEncoder::new(&mut bytes);
+    let encoder =
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter);
     encoder
         .write_image(
             img.as_raw(),
@@ -171,10 +178,24 @@ pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Encodes an RGBA image to a base64 PNG data URL for the overlay canvas.
+/// Encodes an RGBA image to a fast base64 JPEG data URL for overlay/thumbnail display.
 pub fn to_data_url(img: &RgbaImage) -> Result<String, String> {
-    let png = encode_png(img)?;
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    let raw = img.as_raw();
+    let mut rgb = Vec::with_capacity((raw.len() / 4) * 3);
+    for px in raw.chunks_exact(4) {
+        rgb.extend_from_slice(&px[..3]);
+    }
+    let mut bytes = Vec::new();
+    let encoder = JpegEncoder::new_with_quality(&mut bytes, 90);
+    encoder
+        .write_image(
+            &rgb,
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| format!("JPEG encode failed: {e}"))?;
+    Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)))
 }
 
 /// Crops a region from the freeze-frame, clamping coordinates to image bounds.

@@ -276,7 +276,7 @@ async fn download_single_artifact(
             eprintln!("Optional LoRA download skipped ({url}): {e}");
             return Ok(());
         }
-        Err(e) => return Err(format!("Download request failed: {e}")),
+        Err(e) => return Err(format!("Download request failed: {e:#}")),
     };
 
     if !resp.status().is_success() {
@@ -330,7 +330,10 @@ async fn download_single_artifact(
 /// Downloads `mink-s` or `mink` (Scout + Builder) along with `mink_loras` into `~/.nioxs/models`.
 pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
     let artifacts = artifact_list_for_model(model_id)?;
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .user_agent("nio-lens/0.4.3")
+        .build()
+        .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
     let primary_count = if model_id == "mink" { 2 } else { 1 };
 
     for (idx, (target, url)) in artifacts.iter().enumerate() {
@@ -411,7 +414,11 @@ pub async fn chat_stream(
         "messages": payload_messages,
     });
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|e| format!("HTTP client error: {e}"))?;
     let resp = client
         .post(NIOXS_GATEWAY_URL)
         .json(&body)
@@ -420,7 +427,14 @@ pub async fn chat_stream(
         .map_err(|e| format!("Could not reach local NioXS gateway (127.0.0.1:7460): {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("NioXS returned HTTP {}", resp.status()));
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        let detail = err_body.trim();
+        return Err(if detail.is_empty() {
+            format!("NioXS returned HTTP {status}")
+        } else {
+            format!("NioXS HTTP {status}: {detail}")
+        });
     }
 
     let mut full = String::new();

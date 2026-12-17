@@ -45,6 +45,10 @@ struct PinPayload {
     title: String,
     content: String,
     model: String,
+    loading: bool,
+    request_id: Option<String>,
+    session_id: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -106,12 +110,25 @@ fn show_overlay_with_frame(
     frame: image::RgbaImage,
     is_sample: bool,
 ) -> Result<(), String> {
+    let t0 = std::time::Instant::now();
+    let w = frame.width();
+    let h = frame.height();
+    let data_url = to_data_url(&frame)?;
+    let enc_ms = t0.elapsed().as_millis();
     let payload = FreezeFramePayload {
-        width: frame.width(),
-        height: frame.height(),
-        data_url: to_data_url(&frame)?,
+        width: w,
+        height: h,
+        data_url: data_url.clone(),
         is_sample,
     };
+    eprintln!(
+        "[niolens] overlay frame {}x{} sample={} encode={}ms url_len={}",
+        w,
+        h,
+        is_sample,
+        enc_ms,
+        data_url.len()
+    );
 
     {
         let state = app.state::<FreezeFrameState>();
@@ -134,14 +151,22 @@ fn show_overlay_with_frame(
 }
 
 fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
+    let t0 = std::time::Instant::now();
     let cursor = app
         .cursor_position()
         .ok()
         .map(|p| (p.x.round() as i32, p.y.round() as i32));
     let (frame, is_sample) = match capture_monitor_near(cursor) {
         Ok(img) => (img, false),
-        Err(_) => (sample_test_frame(), true),
+        Err(err) => {
+            eprintln!("[niolens] capture_monitor_near err={err}");
+            (sample_test_frame(), true)
+        }
     };
+    eprintln!(
+        "[niolens] capture_monitor_near took {}ms",
+        t0.elapsed().as_millis()
+    );
     show_overlay_with_frame(app, frame, is_sample)
 }
 
@@ -251,9 +276,40 @@ async fn check_for_update() -> Result<UpdateInfo, String> {
     })
 }
 
+static RESTORE_MAIN_ON_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static FLOATING_PILL_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 #[tauri::command]
-fn start_capture(app: AppHandle) -> Result<(), String> {
+async fn start_capture(app: AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        if main_win.is_visible().unwrap_or(false) {
+            RESTORE_MAIN_ON_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = main_win.hide();
+            tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+        }
+    }
     trigger_capture_overlay(&app)
+}
+
+#[tauri::command]
+fn get_freeze_frame(
+    state: State<'_, FreezeFrameState>,
+) -> Result<Option<FreezeFramePayload>, String> {
+    let guard = state
+        .frame
+        .lock()
+        .map_err(|_| "Freeze-frame lock poisoned".to_string())?;
+    let Some(frame) = guard.as_ref() else {
+        return Ok(None);
+    };
+    Ok(Some(FreezeFramePayload {
+        width: frame.width(),
+        height: frame.height(),
+        data_url: to_data_url(frame)?,
+        is_sample: false,
+    }))
 }
 
 #[tauri::command]
@@ -263,6 +319,13 @@ fn cancel_capture(app: AppHandle, state: State<'_, FreezeFrameState>) -> Result<
     }
     if let Some(overlay) = app.get_webview_window("overlay") {
         let _ = overlay.hide();
+    }
+    if RESTORE_MAIN_ON_CANCEL.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.unminimize();
+            let _ = main_win.show();
+            let _ = main_win.set_focus();
+        }
     }
     Ok(())
 }
@@ -383,7 +446,7 @@ async fn ask_selection(
     };
     let effective_agent_model = agent_model.or(settings.agy_model);
 
-    let answer = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
+    let answer_res = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
         agents::run_agent_stream(
             &app,
             &request_id,
@@ -393,8 +456,14 @@ async fn ask_selection(
             Some(&png),
             effective_agent_model.as_deref(),
         )
-        .await?
+        .await
     } else {
+        if selected_model == "mink-s" && !nioxs::is_mink_s_ready() {
+            return Err("Mink S is not downloaded yet. Download Mink S first.".to_string());
+        }
+        if selected_model == "mink" && !nioxs::is_mink_ready() {
+            return Err("Mink is not downloaded yet. Download Mink first.".to_string());
+        }
         nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let user_content = if ocr_text.trim().is_empty() {
             prompt.clone()
@@ -411,7 +480,31 @@ async fn ask_selection(
                 content: user_content,
             }],
         )
-        .await?
+        .await
+    };
+
+    let answer = match answer_res {
+        Ok(ans) => ans,
+        Err(err) => {
+            if FLOATING_PILL_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
+                if let Some(win) = app.get_webview_window("pin") {
+                    let _ = win.set_size(tauri::LogicalSize::new(440.0, 340.0));
+                }
+                let _ = app.emit(
+                    "niolens://pin-payload",
+                    PinPayload {
+                        title: prompt.chars().take(48).collect(),
+                        content: String::new(),
+                        model: selected_model.clone(),
+                        loading: false,
+                        request_id: Some(request_id),
+                        session_id: None,
+                        error: Some(err.clone()),
+                    },
+                );
+            }
+            return Err(err);
+        }
     };
 
     let session_id = format!(
@@ -433,6 +526,24 @@ async fn ask_selection(
     storage.append_message(&session_id, "assistant", &answer)?;
 
     let _ = app.emit("niolens://sessions-updated", ());
+
+    if FLOATING_PILL_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
+        if let Some(win) = app.get_webview_window("pin") {
+            let _ = win.set_size(tauri::LogicalSize::new(440.0, 340.0));
+        }
+        let _ = app.emit(
+            "niolens://pin-payload",
+            PinPayload {
+                title,
+                content: answer.clone(),
+                model: selected_model,
+                loading: false,
+                request_id: Some(request_id),
+                session_id: Some(session_id.clone()),
+                error: None,
+            },
+        );
+    }
 
     Ok(AskResult {
         session_id,
@@ -486,8 +597,13 @@ fn pin_card(app: AppHandle, title: String, content: String, model: String) -> Re
         title,
         content,
         model,
+        loading: false,
+        request_id: None,
+        session_id: None,
+        error: None,
     };
     if let Some(win) = app.get_webview_window("pin") {
+        let _ = win.set_size(tauri::LogicalSize::new(440.0, 340.0));
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -496,7 +612,75 @@ fn pin_card(app: AppHandle, title: String, content: String, model: String) -> Re
 }
 
 #[tauri::command]
+fn show_floating_pill(
+    app: AppHandle,
+    title: String,
+    model: String,
+    request_id: String,
+) -> Result<(), String> {
+    FLOATING_PILL_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.hide();
+    }
+    let payload = PinPayload {
+        title,
+        content: String::new(),
+        model,
+        loading: true,
+        request_id: Some(request_id),
+        session_id: None,
+        error: None,
+    };
+    if let Some(win) = app.get_webview_window("pin") {
+        let _ = win.set_size(tauri::LogicalSize::new(420.0, 56.0));
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    let _ = app.emit("niolens://pin-payload", payload);
+    Ok(())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn update_floating_pill(
+    app: AppHandle,
+    title: String,
+    content: String,
+    model: String,
+    loading: bool,
+    request_id: Option<String>,
+    session_id: Option<String>,
+    error: Option<String>,
+) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("pin") {
+        let _ = win.set_size(tauri::LogicalSize::new(440.0, 340.0));
+    }
+    let payload = PinPayload {
+        title,
+        content,
+        model,
+        loading,
+        request_id,
+        session_id,
+        error,
+    };
+    let _ = app.emit("niolens://pin-payload", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn close_pin_card(app: AppHandle) -> Result<(), String> {
+    FLOATING_PILL_ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
     if let Some(win) = app.get_webview_window("pin") {
         let _ = win.hide();
     }
@@ -516,6 +700,7 @@ fn continue_in_chat(
         let _ = overlay.hide();
     }
     if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
         let _ = main_win.show();
         let _ = main_win.set_focus();
         let _ = main_win.emit("niolens://open-session", session_id);
@@ -568,6 +753,12 @@ async fn send_chat_message(
         )
         .await?
     } else {
+        if active_model == "mink-s" && !nioxs::is_mink_s_ready() {
+            return Err("Mink S is not downloaded yet. Download Mink S first.".to_string());
+        }
+        if active_model == "mink" && !nioxs::is_mink_ready() {
+            return Err("Mink is not downloaded yet. Download Mink first.".to_string());
+        }
         nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let mut outgoing = Vec::with_capacity(history.len() + 1);
         if !session.ocr_text.trim().is_empty() {
@@ -698,6 +889,7 @@ fn start_watch(
         let _ = overlay.hide();
     }
     if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
         let _ = main_win.show();
         let _ = main_win.set_focus();
     }
@@ -930,6 +1122,7 @@ pub fn run() {
                     }
                     "open" => {
                         if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.unminimize();
                             let _ = win.show();
                             let _ = win.set_focus();
                         }
@@ -985,6 +1178,7 @@ pub fn run() {
             open_privacy_settings,
             check_for_update,
             start_capture,
+            get_freeze_frame,
             open_image_in_overlay,
             load_image_bytes_in_overlay,
             cancel_capture,
@@ -1001,6 +1195,9 @@ pub fn run() {
             clear_sessions,
             continue_in_chat,
             pin_card,
+            show_floating_pill,
+            update_floating_pill,
+            open_main_window,
             close_pin_card,
             send_chat_message,
             get_settings,

@@ -572,23 +572,10 @@ onUnmounted(() => {
 
       <div
         :class="[
-          'border-b w-full space-y-3 shrink-0',
-          isSidebarCollapsed ? 'p-2 flex flex-col items-center' : 'p-3.5',
+          'border-b w-full space-y-2.5 shrink-0',
+          isSidebarCollapsed ? 'p-2 flex flex-col items-center' : 'p-3',
         ]"
       >
-        <div class="flex items-center justify-between w-full" :class="isSidebarCollapsed ? 'justify-center' : ''">
-          <div class="flex items-center gap-2">
-            <img src="/logo.svg" alt="NioLens" class="h-7 w-7 rounded-md shrink-0" />
-            <span v-if="!isSidebarCollapsed" class="font-semibold text-sm">NioLens</span>
-          </div>
-          <span
-            v-if="status && !isSidebarCollapsed"
-            class="text-[11px] font-mono text-muted-foreground"
-          >
-            v{{ status.version }}
-          </span>
-        </div>
-
         <button
           type="button"
           @click="handleCaptureNow"
@@ -714,8 +701,8 @@ onUnmounted(() => {
 
       <div
         :class="[
-          'shrink-0 border-t border-border p-2 w-full',
-          isSidebarCollapsed ? 'flex justify-center' : '',
+          'shrink-0 border-t border-border p-2 w-full flex items-center',
+          isSidebarCollapsed ? 'justify-center' : 'justify-between gap-2',
         ]"
       >
         <button
@@ -725,13 +712,19 @@ onUnmounted(() => {
           :class="
             isSidebarCollapsed
               ? 'h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground'
-              : 'h-7 w-full inline-flex items-center justify-start gap-2 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground'
+              : 'h-7 flex-1 inline-flex items-center justify-start gap-2 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground'
           "
         >
           <ChevronDoubleRightIcon v-if="isSidebarCollapsed" class="h-3.5 w-3.5" />
           <ChevronDoubleLeftIcon v-else class="h-3.5 w-3.5" />
           <span v-if="!isSidebarCollapsed">Collapse sidebar</span>
         </button>
+        <span
+          v-if="status && !isSidebarCollapsed"
+          class="pr-1.5 text-[10px] font-mono text-muted-foreground/80 shrink-0"
+        >
+          v{{ status.version }}
+        </span>
       </div>
     </aside>
 

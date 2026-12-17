@@ -35,14 +35,17 @@
         "label": "pin",
         "title": "NioLens Pin",
         "width": 420,
-        "height": 320,
+        "height": 56,
         "minWidth": 280,
-        "minHeight": 180,
+        "minHeight": 52,
         "visible": false,
         "decorations": false,
+        "transparent": true,
+        "shadow": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "resizable": true
+        "maximizable": false,
+        "resizable": false
       }
     ]
   },

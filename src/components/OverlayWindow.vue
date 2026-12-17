@@ -61,6 +61,13 @@ interface Box {
   height: number;
 }
 
+interface DownloadProgress {
+  modelId: string;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  done: boolean;
+}
+
 const DEFAULT_PRESETS: OverlayPreset[] = [
   { label: "Explain", prompt: "Explain clearly what is shown in this capture." },
   { label: "Fix Error", prompt: "Diagnose the error shown and give a concise fix." },
@@ -87,6 +94,24 @@ const statusNote = ref<string | null>(null);
 const needsOcrInstall = ref(false);
 const needsModelDownload = ref<"mink-s" | "mink" | null>(null);
 const downloadingModel = ref(false);
+const downloadProgress = ref<DownloadProgress | null>(null);
+
+const downloadPercent = computed(() => {
+  const p = downloadProgress.value;
+  if (!p || !p.totalBytes || p.totalBytes <= 0) return null;
+  return Math.min(100, Math.round((p.downloadedBytes / p.totalBytes) * 100));
+});
+
+const downloadMbLabel = computed(() => {
+  const p = downloadProgress.value;
+  if (!p) return "";
+  const dlMb = (p.downloadedBytes / (1024 * 1024)).toFixed(1);
+  if (p.totalBytes && p.totalBytes > 0) {
+    const totMb = (p.totalBytes / (1024 * 1024)).toFixed(1);
+    return `${dlMb} / ${totMb} MB`;
+  }
+  return `${dlMb} MB`;
+});
 const activeRequestId = ref<string | null>(null);
 
 const {
@@ -100,6 +125,7 @@ const {
 let unlistenFrame: UnlistenFn | null = null;
 let unlistenToken: UnlistenFn | null = null;
 let unlistenSettings: UnlistenFn | null = null;
+let unlistenDownload: UnlistenFn | null = null;
 
 const hasSelection = computed(() => Boolean(box.value && box.value.width >= 8 && box.value.height >= 8));
 
@@ -137,6 +163,7 @@ function resetSelection() {
 
 async function cancelOverlay() {
   resetSelection();
+  frame.value = null;
   await invoke("cancel_capture");
 }
 
@@ -232,18 +259,38 @@ async function handleAsk(customPrompt?: string) {
   const q = (customPrompt ?? prompt.value).trim() || "Explain what is shown in this capture.";
   if (!rect || asking.value) return;
 
+  if (model.value === "mink-s" || model.value === "mink") {
+    try {
+      const st = await invoke<{ cache?: { minkSReady?: boolean; minkReady?: boolean } }>("niolens_status");
+      const ready = model.value === "mink" ? Boolean(st?.cache?.minkReady) : Boolean(st?.cache?.minkSReady);
+      if (!ready) {
+        needsModelDownload.value = model.value;
+        statusNote.value = `${model.value === "mink" ? "Mink (~1.32 GB)" : "Mink S (~280 MB)"} is not downloaded yet. Click Download to install it first.`;
+        return;
+      }
+    } catch {
+      // fall through to ask_selection if status probe fails
+    }
+  }
+
   const requestId = `${Date.now()}`;
+  const modelLabel = model.value.startsWith("agent:")
+    ? model.value.replace("agent:", "").toUpperCase()
+    : model.value === "mink"
+      ? "Mink"
+      : "Mink S";
+
   activeRequestId.value = requestId;
   asking.value = true;
   answer.value = "";
   sessionId.value = null;
-  statusNote.value = model.value.startsWith("agent:")
-    ? `Running ${model.value.replace("agent:", "")}...`
-    : model.value === "mink"
-      ? "Reading screen (OCR) → Mink..."
-      : "Reading screen (OCR) → Mink S...";
 
   try {
+    await invoke("show_floating_pill", {
+      title: q,
+      model: modelLabel,
+      requestId,
+    });
     const res = await invoke<AskResult>("ask_selection", {
       rect,
       prompt: q,
@@ -251,18 +298,30 @@ async function handleAsk(customPrompt?: string) {
       model: model.value,
       agentModel: model.value === "agent:agy" && agyModel.value ? agyModel.value : null,
     });
-    sessionId.value = res.sessionId;
-    if (!answer.value && res.answer) {
-      answer.value = res.answer;
-    }
-    statusNote.value = null;
-    needsModelDownload.value = null;
+    await invoke("update_floating_pill", {
+      title: q,
+      content: res.answer,
+      model: modelLabel,
+      loading: false,
+      requestId,
+      sessionId: res.sessionId,
+      error: null,
+    });
+    resetSelection();
+    frame.value = null;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    statusNote.value = msg;
-    if (msg.includes("127.0.0.1:7460") && (model.value === "mink-s" || model.value === "mink")) {
-      needsModelDownload.value = model.value;
-    }
+    await invoke("update_floating_pill", {
+      title: q,
+      content: "",
+      model: modelLabel,
+      loading: false,
+      requestId,
+      sessionId: null,
+      error: msg,
+    });
+    resetSelection();
+    frame.value = null;
   } finally {
     asking.value = false;
   }
@@ -271,12 +330,19 @@ async function handleAsk(customPrompt?: string) {
 async function handleQuickDownload() {
   if (!needsModelDownload.value || downloadingModel.value) return;
   downloadingModel.value = true;
+  downloadProgress.value = {
+    modelId: needsModelDownload.value,
+    downloadedBytes: 0,
+    totalBytes: null,
+    done: false,
+  };
   const target = needsModelDownload.value;
   statusNote.value = `Downloading ${target}...`;
   try {
     await invoke("download_model", { modelId: target });
     needsModelDownload.value = null;
-    statusNote.value = `${target} downloaded. Ensure nioxs is running on :7460 and retry.`;
+    downloadProgress.value = null;
+    statusNote.value = `${target === "mink" ? "Mink" : "Mink S"} downloaded! Click Ask or a preset to run.`;
   } catch (err) {
     statusNote.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -345,9 +411,23 @@ async function handleDrop(e: DragEvent) {
   await invoke("load_image_bytes_in_overlay", { bytes: Array.from(buf) });
 }
 
+async function pullFreezeFrameIfMissing() {
+  if (frame.value) return;
+  try {
+    const pulled = await invoke<FreezeFramePayload | null>("get_freeze_frame");
+    if (pulled && !frame.value) {
+      frame.value = pulled;
+    }
+  } catch {
+    // ignore
+  }
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("paste", handlePaste);
+  window.addEventListener("focus", pullFreezeFrameIfMissing);
+  await pullFreezeFrameIfMissing();
   try {
     const [list, settings] = await Promise.all([
       invoke<AgentInfo[]>("list_agents"),
@@ -393,14 +473,19 @@ onMounted(async () => {
       asking.value = false;
     }
   });
+  unlistenDownload = await listen<DownloadProgress>("niolens://download-progress", (e) => {
+    downloadProgress.value = e.payload;
+  });
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("paste", handlePaste);
+  window.removeEventListener("focus", pullFreezeFrameIfMissing);
   unlistenFrame?.();
   unlistenToken?.();
   unlistenSettings?.();
+  unlistenDownload?.();
 });
 </script>
 
@@ -600,17 +685,38 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="needsModelDownload" class="flex items-center justify-between gap-2 rounded-md border bg-background/80 px-2.5 py-2 text-[11px]">
-        <span class="text-muted-foreground">Need {{ needsModelDownload }} locally?</span>
-        <button
-          type="button"
-          :disabled="downloadingModel"
-          @click="handleQuickDownload"
-          class="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-primary-foreground font-medium hover:opacity-90 disabled:opacity-60"
-        >
-          <ArrowDownTrayIcon class="h-3 w-3" />
-          {{ downloadingModel ? "Downloading..." : `Download ${needsModelDownload}` }}
-        </button>
+      <div v-if="needsModelDownload" class="rounded-md border bg-background/80 px-2.5 py-2 text-[11px] space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-muted-foreground">
+            <template v-if="downloadingModel">
+              Downloading {{ needsModelDownload }}
+              <span v-if="downloadPercent !== null" class="text-foreground font-mono">
+                ({{ downloadPercent }}% · {{ downloadMbLabel }})
+              </span>
+              <span v-else-if="downloadMbLabel" class="text-foreground font-mono">
+                ({{ downloadMbLabel }})
+              </span>
+            </template>
+            <template v-else>
+              Need {{ needsModelDownload }} locally?
+            </template>
+          </span>
+          <button
+            type="button"
+            :disabled="downloadingModel"
+            @click="handleQuickDownload"
+            class="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-primary-foreground font-medium hover:opacity-90 disabled:opacity-60 shrink-0"
+          >
+            <ArrowDownTrayIcon class="h-3 w-3" />
+            {{ downloadingModel ? (downloadPercent !== null ? `${downloadPercent}%` : "Downloading...") : `Download ${needsModelDownload}` }}
+          </button>
+        </div>
+        <div v-if="downloadingModel" class="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+          <div
+            class="h-full bg-primary transition-all duration-150"
+            :style="{ width: `${downloadPercent ?? 15}%` }"
+          ></div>
+        </div>
       </div>
 
       <div
