@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Copy, FileText, Save, Send, X, Loader2 } from "lucide-vue-next";
+import { Copy, FileText, Globe, Loader2, MessageSquare, Save, Send, X } from "lucide-vue-next";
 
 interface FreezeFramePayload {
   width: number;
@@ -14,6 +14,12 @@ interface StreamToken {
   requestId: string;
   token: string;
   done: boolean;
+}
+
+interface AskResult {
+  sessionId: string;
+  answer: string;
+  ocrText: string;
 }
 
 interface Box {
@@ -31,8 +37,10 @@ const startPt = ref<{ x: number; y: number } | null>(null);
 const box = ref<Box | null>(null);
 
 const prompt = ref("");
+const model = ref<"mink-s" | "mink">("mink-s");
 const asking = ref(false);
 const answer = ref("");
+const sessionId = ref<string | null>(null);
 const statusNote = ref<string | null>(null);
 const activeRequestId = ref<string | null>(null);
 
@@ -43,8 +51,8 @@ const hasSelection = computed(() => Boolean(box.value && box.value.width >= 8 &&
 
 const toolbarStyle = computed(() => {
   if (!box.value) return {};
-  const top = Math.min(window.innerHeight - 170, box.value.y + box.value.height + 10);
-  const left = Math.max(12, Math.min(window.innerWidth - 440, box.value.x));
+  const top = Math.min(window.innerHeight - 200, box.value.y + box.value.height + 10);
+  const left = Math.max(12, Math.min(window.innerWidth - 450, box.value.x));
   return { top: `${Math.max(12, top)}px`, left: `${left}px` };
 });
 
@@ -65,6 +73,7 @@ function resetSelection() {
   startPt.value = null;
   box.value = null;
   answer.value = "";
+  sessionId.value = null;
   statusNote.value = null;
   asking.value = false;
   activeRequestId.value = null;
@@ -143,10 +152,23 @@ async function handleAsk(customPrompt?: string) {
   activeRequestId.value = requestId;
   asking.value = true;
   answer.value = "";
-  statusNote.value = "Reading screen (OCR) → Mink S...";
+  sessionId.value = null;
+  statusNote.value =
+    model.value === "mink"
+      ? "Reading screen (OCR) → Mink (Web Scout)..."
+      : "Reading screen (OCR) → Mink S...";
 
   try {
-    await invoke<string>("ask_selection", { rect, prompt: q, requestId });
+    const res = await invoke<AskResult>("ask_selection", {
+      rect,
+      prompt: q,
+      requestId,
+      model: model.value,
+    });
+    sessionId.value = res.sessionId;
+    if (!answer.value && res.answer) {
+      answer.value = res.answer;
+    }
     statusNote.value = null;
   } catch (err) {
     statusNote.value = err instanceof Error ? err.message : String(err);
@@ -159,6 +181,13 @@ async function copyAnswer() {
   if (!answer.value) return;
   await navigator.clipboard.writeText(answer.value);
   statusNote.value = "Answer copied";
+}
+
+async function handleContinueInChat() {
+  if (!sessionId.value) return;
+  const sid = sessionId.value;
+  resetSelection();
+  await invoke("continue_in_chat", { sessionId: sid });
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -227,7 +256,7 @@ onUnmounted(() => {
     <div
       v-if="hasSelection && !dragging"
       data-toolbar
-      class="fixed z-50 w-[420px] max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
+      class="fixed z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
       :style="toolbarStyle"
     >
       <div class="flex items-center justify-between gap-2">
@@ -256,7 +285,7 @@ onUnmounted(() => {
         <input
           v-model="prompt"
           type="text"
-          placeholder="Ask Mink S about this selection..."
+          :placeholder="model === 'mink' ? 'Ask Mink (Web Scout)...' : 'Ask Mink S about this selection...'"
           class="flex-1 rounded-md border bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <button
@@ -270,27 +299,39 @@ onUnmounted(() => {
         </button>
       </form>
 
-      <div class="flex items-center gap-1.5 text-[11px]">
+      <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            @click="handleCopyOcr"
+            class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+          >
+            <FileText class="h-3 w-3" /> Copy OCR
+          </button>
+          <button
+            type="button"
+            @click="handleCopyImage"
+            class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+          >
+            <Copy class="h-3 w-3" /> Image
+          </button>
+          <button
+            type="button"
+            @click="handleSaveImage"
+            class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+          >
+            <Save class="h-3 w-3" /> Save
+          </button>
+        </div>
+
         <button
           type="button"
-          @click="handleCopyOcr"
+          @click="model = model === 'mink-s' ? 'mink' : 'mink-s'"
           class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+          :class="model === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
         >
-          <FileText class="h-3 w-3" /> Copy OCR
-        </button>
-        <button
-          type="button"
-          @click="handleCopyImage"
-          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
-        >
-          <Copy class="h-3 w-3" /> Copy Image
-        </button>
-        <button
-          type="button"
-          @click="handleSaveImage"
-          class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
-        >
-          <Save class="h-3 w-3" /> Save
+          <Globe class="h-3 w-3" />
+          {{ model === "mink" ? "Mink Web" : "Mink S" }}
         </button>
       </div>
 
@@ -301,13 +342,21 @@ onUnmounted(() => {
         class="max-h-56 overflow-y-auto rounded-md border bg-background/90 p-2.5 text-xs whitespace-pre-wrap leading-relaxed space-y-2"
       >
         <div>{{ answer }}</div>
-        <div class="flex justify-end pt-1">
+        <div class="flex justify-end gap-1.5 pt-1">
           <button
             type="button"
             @click="copyAnswer"
             class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-[11px] hover:bg-secondary/80"
           >
-            <Copy class="h-3 w-3" /> Copy Answer
+            <Copy class="h-3 w-3" /> Copy
+          </button>
+          <button
+            v-if="sessionId"
+            type="button"
+            @click="handleContinueInChat"
+            class="inline-flex items-center gap-1 rounded bg-primary px-2 py-0.5 text-[11px] text-primary-foreground hover:opacity-90"
+          >
+            <MessageSquare class="h-3 w-3" /> Continue in Chat
           </button>
         </div>
       </div>

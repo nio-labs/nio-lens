@@ -14,9 +14,11 @@
       {
         "label": "main",
         "title": "NioLens",
-        "width": 480,
-        "height": 400,
-        "resizable": false
+        "width": 860,
+        "height": 580,
+        "minWidth": 680,
+        "minHeight": 480,
+        "resizable": true
       },
       {
         "label": "overlay",

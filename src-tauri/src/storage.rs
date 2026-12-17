@@ -1,0 +1,340 @@
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub struct StorageState {
+    pub conn: Mutex<Connection>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub id: String,
+    pub title: String,
+    pub model: String,
+    pub ocr_text: String,
+    pub image_data_url: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: i64,
+    pub session_id: String,
+    pub role: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LensSettings {
+    pub hotkey: String,
+    pub default_model: String,
+    pub idle_unload_minutes: u32,
+}
+
+impl Default for LensSettings {
+    fn default() -> Self {
+        Self {
+            hotkey: "Ctrl+Shift+L".to_string(),
+            default_model: "mink-s".to_string(),
+            idle_unload_minutes: 5,
+        }
+    }
+}
+
+fn now_epoch_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn default_db_path() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".nioxs").join("niolens.db")
+}
+
+impl StorageState {
+    pub fn open(path: &std::path::Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+        }
+        let conn = Connection::open(path).map_err(|e| format!("Failed to open SQLite: {e}"))?;
+        Self::init_conn(conn)
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> Result<Self, String> {
+        let conn = Connection::open_in_memory()
+            .map_err(|e| format!("Failed to open in-memory DB: {e}"))?;
+        Self::init_conn(conn)
+    }
+
+    fn init_conn(conn: Connection) -> Result<Self, String> {
+        conn.execute_batch(
+            r#"
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                model TEXT NOT NULL,
+                ocr_text TEXT NOT NULL,
+                image_data_url TEXT,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            "#,
+        )
+        .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn create_session(
+        &self,
+        id: &str,
+        title: &str,
+        model: &str,
+        ocr_text: &str,
+        image_data_url: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO sessions (id, title, model, ocr_text, image_data_url, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, title, model, ocr_text, image_data_url, now_epoch_secs()],
+        )
+        .map_err(|e| format!("Failed to insert session: {e}"))?;
+        Ok(())
+    }
+
+    pub fn append_message(
+        &self,
+        session_id: &str,
+        role: &str,
+        content: &str,
+    ) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![session_id, role, content, now_epoch_secs()],
+        )
+        .map_err(|e| format!("Failed to insert message: {e}"))?;
+        Ok(())
+    }
+
+    pub fn list_sessions(&self, limit: usize) -> Result<Vec<SessionSummary>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, model, ocr_text, image_data_url, created_at
+                 FROM sessions ORDER BY created_at DESC LIMIT ?1",
+            )
+            .map_err(|e| format!("Query error: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![limit as i64], |row| {
+                Ok(SessionSummary {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    model: row.get(2)?,
+                    ocr_text: row.get(3)?,
+                    image_data_url: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            })
+            .map_err(|e| format!("Query map error: {e}"))?;
+
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Row decode error: {e}"))
+    }
+
+    pub fn get_messages(&self, session_id: &str) -> Result<Vec<ChatMessage>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, session_id, role, content, created_at
+                 FROM messages WHERE session_id = ?1 ORDER BY id ASC",
+            )
+            .map_err(|e| format!("Query error: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![session_id], |row| {
+                Ok(ChatMessage {
+                    id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    role: row.get(2)?,
+                    content: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            })
+            .map_err(|e| format!("Query map error: {e}"))?;
+
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Row decode error: {e}"))
+    }
+
+    pub fn get_session(&self, session_id: &str) -> Result<Option<SessionSummary>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, model, ocr_text, image_data_url, created_at
+                 FROM sessions WHERE id = ?1",
+            )
+            .map_err(|e| format!("Query error: {e}"))?;
+
+        let mut rows = stmt
+            .query_map(params![session_id], |row| {
+                Ok(SessionSummary {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    model: row.get(2)?,
+                    ocr_text: row.get(3)?,
+                    image_data_url: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            })
+            .map_err(|e| format!("Query map error: {e}"))?;
+
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(|e| format!("Row decode error: {e}")),
+            None => Ok(None),
+        }
+    }
+
+    pub fn delete_session(&self, session_id: &str) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute("DELETE FROM sessions WHERE id = ?1", params![session_id])
+            .map_err(|e| format!("Failed to delete session: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_settings(&self) -> Result<LensSettings, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let mut settings = LensSettings::default();
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM settings")
+            .map_err(|e| format!("Query error: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| format!("Query map error: {e}"))?;
+
+        for row in rows.flatten() {
+            match row.0.as_str() {
+                "hotkey" => settings.hotkey = row.1,
+                "default_model" => settings.default_model = row.1,
+                "idle_unload_minutes" => {
+                    if let Ok(mins) = row.1.parse::<u32>() {
+                        settings.idle_unload_minutes = mins;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(settings)
+    }
+
+    pub fn save_settings(&self, settings: &LensSettings) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let pairs = [
+            ("hotkey", settings.hotkey.clone()),
+            ("default_model", settings.default_model.clone()),
+            (
+                "idle_unload_minutes",
+                settings.idle_unload_minutes.to_string(),
+            ),
+        ];
+        for (k, v) in pairs {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![k, v],
+            )
+            .map_err(|e| format!("Failed to save setting {k}: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_and_settings_roundtrip() {
+        let db = StorageState::open_in_memory().expect("open in-memory db");
+        db.create_session("s1", "Explain error", "mink-s", "panic!", None)
+            .expect("create session");
+        db.append_message("s1", "user", "Explain this")
+            .expect("append user");
+        db.append_message("s1", "assistant", "It panicked.")
+            .expect("append assistant");
+
+        let sessions = db.list_sessions(10).expect("list sessions");
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].title, "Explain error");
+
+        let msgs = db.get_messages("s1").expect("get messages");
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[1].content, "It panicked.");
+
+        let updated = LensSettings {
+            hotkey: "Alt+Shift+Space".to_string(),
+            default_model: "mink".to_string(),
+            idle_unload_minutes: 10,
+        };
+        db.save_settings(&updated).expect("save settings");
+        let loaded = db.get_settings().expect("get settings");
+        assert_eq!(loaded.hotkey, "Alt+Shift+Space");
+        assert_eq!(loaded.default_model, "mink");
+        assert_eq!(loaded.idle_unload_minutes, 10);
+    }
+}

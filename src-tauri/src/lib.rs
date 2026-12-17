@@ -1,13 +1,18 @@
 mod capture;
 mod nioxs;
 mod ocr;
+mod storage;
 
 use capture::{
     CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
     copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png,
     save_image_to_pictures, to_data_url,
 };
+use nioxs::{CacheStats, OutgoingMessage};
 use serde::Serialize;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use storage::{ChatMessage, LensSettings, SessionSummary, StorageState, default_db_path};
 use tauri::{
     AppHandle, Emitter, Manager, State,
     menu::{Menu, MenuItem},
@@ -15,15 +20,46 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-const DEFAULT_HOTKEY_LABEL: &str = "Ctrl+Shift+L";
+struct ActiveHotkeyState {
+    shortcut: Mutex<Shortcut>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppStatus {
     version: String,
-    models_dir: String,
-    mink_s_ready: bool,
-    hotkey: String,
+    cache: CacheStats,
+    settings: LensSettings,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AskResult {
+    session_id: String,
+    answer: String,
+    ocr_text: String,
+}
+
+fn parse_shortcut_label(label: &str) -> Result<Shortcut, String> {
+    match label {
+        "Ctrl+Shift+L" => Ok(Shortcut::new(
+            Some(Modifiers::CONTROL | Modifiers::SHIFT),
+            Code::KeyL,
+        )),
+        "Alt+Shift+Space" => Ok(Shortcut::new(
+            Some(Modifiers::ALT | Modifiers::SHIFT),
+            Code::Space,
+        )),
+        "Ctrl+Shift+Space" => Ok(Shortcut::new(
+            Some(Modifiers::CONTROL | Modifiers::SHIFT),
+            Code::Space,
+        )),
+        "Ctrl+Alt+L" => Ok(Shortcut::new(
+            Some(Modifiers::CONTROL | Modifiers::ALT),
+            Code::KeyL,
+        )),
+        other => Err(format!("Unsupported hotkey preset: {other}")),
+    }
 }
 
 fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
@@ -55,13 +91,13 @@ fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn niolens_status() -> AppStatus {
-    AppStatus {
+fn niolens_status(storage: State<'_, StorageState>) -> Result<AppStatus, String> {
+    let settings = storage.get_settings()?;
+    Ok(AppStatus {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        models_dir: nioxs::shared_models_dir().to_string_lossy().into_owned(),
-        mink_s_ready: nioxs::is_mink_s_ready(),
-        hotkey: DEFAULT_HOTKEY_LABEL.to_string(),
-    }
+        cache: nioxs::model_cache_stats(),
+        settings,
+    })
 }
 
 #[tauri::command]
@@ -129,7 +165,13 @@ async fn ocr_selection(
 
 #[tauri::command]
 async fn download_mink_s(app: AppHandle) -> Result<String, String> {
-    let path = nioxs::download_mink_s(&app).await?;
+    let path = nioxs::download_model(&app, "mink-s").await?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn download_model(app: AppHandle, model_id: String) -> Result<String, String> {
+    let path = nioxs::download_model(&app, &model_id).await?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -137,48 +179,225 @@ async fn download_mink_s(app: AppHandle) -> Result<String, String> {
 async fn ask_selection(
     app: AppHandle,
     state: State<'_, FreezeFrameState>,
+    storage: State<'_, StorageState>,
     rect: CropRect,
     prompt: String,
     request_id: String,
-) -> Result<String, String> {
-    let png = {
+    model: Option<String>,
+) -> Result<AskResult, String> {
+    let (png, thumb_url) = {
         let cropped = get_cropped_frame(&state, rect)?;
-        encode_png(&cropped)?
+        (encode_png(&cropped)?, to_data_url(&cropped).ok())
     };
     let ocr_text = ocr::extract_text_from_png(&png).await.unwrap_or_default();
-    nioxs::ask_mink_s_stream(&app, &request_id, &prompt, &ocr_text).await
+
+    let selected_model = match model {
+        Some(m) if !m.is_empty() => m,
+        _ => storage.get_settings()?.default_model,
+    };
+
+    let user_content = if ocr_text.trim().is_empty() {
+        prompt.clone()
+    } else {
+        format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}")
+    };
+
+    let answer = nioxs::chat_stream(
+        &app,
+        &request_id,
+        &selected_model,
+        vec![OutgoingMessage {
+            role: "user".to_string(),
+            content: user_content,
+        }],
+    )
+    .await?;
+
+    let session_id = format!(
+        "s-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    let title: String = prompt.chars().take(48).collect();
+    storage.create_session(
+        &session_id,
+        &title,
+        &selected_model,
+        &ocr_text,
+        thumb_url.as_deref(),
+    )?;
+    storage.append_message(&session_id, "user", &prompt)?;
+    storage.append_message(&session_id, "assistant", &answer)?;
+
+    let _ = app.emit("niolens://sessions-updated", ());
+
+    Ok(AskResult {
+        session_id,
+        answer,
+        ocr_text,
+    })
+}
+
+#[tauri::command]
+fn list_sessions(storage: State<'_, StorageState>) -> Result<Vec<SessionSummary>, String> {
+    storage.list_sessions(50)
+}
+
+#[tauri::command]
+fn get_session_messages(
+    storage: State<'_, StorageState>,
+    session_id: String,
+) -> Result<Vec<ChatMessage>, String> {
+    storage.get_messages(&session_id)
+}
+
+#[tauri::command]
+fn delete_session(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+    session_id: String,
+) -> Result<(), String> {
+    storage.delete_session(&session_id)?;
+    let _ = app.emit("niolens://sessions-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn continue_in_chat(
+    app: AppHandle,
+    state: State<'_, FreezeFrameState>,
+    session_id: String,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.frame.lock() {
+        *guard = None;
+    }
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+        let _ = main_win.emit("niolens://open-session", session_id);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn send_chat_message(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+    session_id: String,
+    prompt: String,
+    request_id: String,
+    model: Option<String>,
+) -> Result<String, String> {
+    let session = storage
+        .get_session(&session_id)?
+        .ok_or_else(|| "Session not found".to_string())?;
+    let history = storage.get_messages(&session_id)?;
+
+    let active_model = model.unwrap_or(session.model);
+    let mut outgoing = Vec::with_capacity(history.len() + 1);
+
+    if !session.ocr_text.trim().is_empty() {
+        outgoing.push(OutgoingMessage {
+            role: "user".to_string(),
+            content: format!(
+                "Initial screen capture context (OCR):\n```\n{}\n```",
+                session.ocr_text
+            ),
+        });
+    }
+    for msg in history {
+        outgoing.push(OutgoingMessage {
+            role: msg.role,
+            content: msg.content,
+        });
+    }
+    outgoing.push(OutgoingMessage {
+        role: "user".to_string(),
+        content: prompt.clone(),
+    });
+
+    let answer = nioxs::chat_stream(&app, &request_id, &active_model, outgoing).await?;
+    storage.append_message(&session_id, "user", &prompt)?;
+    storage.append_message(&session_id, "assistant", &answer)?;
+    Ok(answer)
+}
+
+#[tauri::command]
+fn get_settings(storage: State<'_, StorageState>) -> Result<LensSettings, String> {
+    storage.get_settings()
+}
+
+#[tauri::command]
+fn update_settings(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+    hotkey_state: State<'_, ActiveHotkeyState>,
+    settings: LensSettings,
+) -> Result<LensSettings, String> {
+    let next_shortcut = parse_shortcut_label(&settings.hotkey)?;
+    let mut guard = hotkey_state
+        .shortcut
+        .lock()
+        .map_err(|_| "Hotkey lock poisoned".to_string())?;
+
+    if *guard != next_shortcut {
+        let _ = app.global_shortcut().unregister(*guard);
+        app.global_shortcut()
+            .register(next_shortcut)
+            .map_err(|e| format!("Failed to register hotkey {}: {e}", settings.hotkey))?;
+        *guard = next_shortcut;
+    }
+
+    storage.save_settings(&settings)?;
+    Ok(settings)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL);
+    let storage = StorageState::open(&default_db_path()).expect("failed to open NioLens database");
+    let initial_settings = storage.get_settings().unwrap_or_default();
+    let initial_shortcut = parse_shortcut_label(&initial_settings.hotkey)
+        .unwrap_or_else(|_| Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL));
 
     tauri::Builder::default()
         .manage(FreezeFrameState::default())
+        .manage(storage)
+        .manage(ActiveHotkeyState {
+            shortcut: Mutex::new(initial_shortcut),
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, triggered, event| {
-                    if triggered == &shortcut && event.state() == ShortcutState::Pressed {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let is_active = app
+                        .state::<ActiveHotkeyState>()
+                        .shortcut
+                        .lock()
+                        .map(|s| *s == *triggered)
+                        .unwrap_or(false);
+                    if is_active {
                         let _ = trigger_capture_overlay(app);
                     }
                 })
                 .build(),
         )
         .setup(move |app| {
-            let capture_item = MenuItem::with_id(
-                app,
-                "capture",
-                "Capture Region (Ctrl+Shift+L)",
-                true,
-                None::<&str>,
-            )?;
+            let capture_item =
+                MenuItem::with_id(app, "capture", "Capture Region", true, None::<&str>)?;
             let open_item = MenuItem::with_id(app, "open", "Open NioLens", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&capture_item, &open_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("NioLens — Ctrl+Shift+L to capture")
+                .tooltip("NioLens — Screen-to-AI Overlay")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "capture" => {
                         let _ = trigger_capture_overlay(app);
@@ -200,7 +419,7 @@ pub fn run() {
             }
             tray_builder.build(app)?;
 
-            let _ = app.global_shortcut().register(shortcut);
+            let _ = app.global_shortcut().register(initial_shortcut);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -211,7 +430,15 @@ pub fn run() {
             save_selection_image,
             ocr_selection,
             download_mink_s,
+            download_model,
             ask_selection,
+            list_sessions,
+            get_session_messages,
+            delete_session,
+            continue_in_chat,
+            send_chat_message,
+            get_settings,
+            update_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NioLens");

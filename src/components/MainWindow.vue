@@ -2,13 +2,54 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Camera, Download, CheckCircle2, Sparkles } from "lucide-vue-next";
+import {
+  Camera,
+  CheckCircle2,
+  Download,
+  Globe,
+  Loader2,
+  MessageSquare,
+  Send,
+  Settings,
+  Sparkles,
+  Trash2,
+} from "lucide-vue-next";
+
+interface CacheStats {
+  modelsDir: string;
+  fileCount: number;
+  totalBytes: number;
+  minkSReady: boolean;
+  minkReady: boolean;
+}
+
+interface LensSettings {
+  hotkey: string;
+  defaultModel: string;
+  idleUnloadMinutes: number;
+}
 
 interface AppStatus {
   version: string;
-  modelsDir: string;
-  minkSReady: boolean;
-  hotkey: string;
+  cache: CacheStats;
+  settings: LensSettings;
+}
+
+interface SessionSummary {
+  id: string;
+  title: string;
+  model: string;
+  ocrText: string;
+  imageDataUrl: string | null;
+  createdAt: number;
+}
+
+interface ChatMessage {
+  id: number;
+  sessionId: string;
+  role: string;
+  content: string;
+  createdAt: number;
 }
 
 interface DownloadProgress {
@@ -18,13 +59,54 @@ interface DownloadProgress {
   done: boolean;
 }
 
-const status = ref<AppStatus | null>(null);
-const downloading = ref(false);
-const progress = ref<DownloadProgress | null>(null);
-const error = ref<string | null>(null);
-let unlistenProgress: UnlistenFn | null = null;
+interface StreamToken {
+  requestId: string;
+  token: string;
+  done: boolean;
+}
 
-const percent = computed(() => {
+const HOTKEY_PRESETS = [
+  "Ctrl+Shift+L",
+  "Alt+Shift+Space",
+  "Ctrl+Shift+Space",
+  "Ctrl+Alt+L",
+];
+
+const activeTab = ref<"chat" | "settings">("chat");
+const status = ref<AppStatus | null>(null);
+const sessions = ref<SessionSummary[]>([]);
+const activeSessionId = ref<string | null>(null);
+const messages = ref<ChatMessage[]>([]);
+
+const followUpPrompt = ref("");
+const chatModel = ref<"mink-s" | "mink">("mink-s");
+const sending = ref(false);
+const streamingAnswer = ref("");
+const activeRequestId = ref<string | null>(null);
+
+const downloadingModel = ref<string | null>(null);
+const progress = ref<DownloadProgress | null>(null);
+const settingsForm = ref<LensSettings>({
+  hotkey: "Ctrl+Shift+L",
+  defaultModel: "mink-s",
+  idleUnloadMinutes: 5,
+});
+const notice = ref<string | null>(null);
+
+let unlistenProgress: UnlistenFn | null = null;
+let unlistenSessions: UnlistenFn | null = null;
+let unlistenOpenSession: UnlistenFn | null = null;
+let unlistenToken: UnlistenFn | null = null;
+
+const activeSession = computed(
+  () => sessions.value.find((s) => s.id === activeSessionId.value) ?? null
+);
+
+const cacheMb = computed(() =>
+  status.value ? (status.value.cache.totalBytes / (1024 * 1024)).toFixed(1) : "0.0"
+);
+
+const downloadPercent = computed(() => {
   if (!progress.value?.totalBytes) return null;
   return Math.min(
     100,
@@ -32,123 +114,412 @@ const percent = computed(() => {
   );
 });
 
-const downloadedMb = computed(() =>
-  progress.value ? (progress.value.downloadedBytes / (1024 * 1024)).toFixed(1) : "0.0"
-);
-
-async function refreshStatus() {
-  status.value = await invoke<AppStatus>("niolens_status");
-}
-
-async function handleDownloadMinkS() {
-  downloading.value = true;
-  error.value = null;
-  try {
-    await invoke("download_mink_s");
-    await refreshStatus();
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    downloading.value = false;
+async function refreshAll() {
+  const [st, list] = await Promise.all([
+    invoke<AppStatus>("niolens_status"),
+    invoke<SessionSummary[]>("list_sessions"),
+  ]);
+  status.value = st;
+  settingsForm.value = { ...st.settings };
+  sessions.value = list;
+  if (activeSessionId.value) {
+    await selectSession(activeSessionId.value);
+  } else if (list.length > 0) {
+    await selectSession(list[0].id);
   }
 }
 
+async function selectSession(id: string) {
+  activeSessionId.value = id;
+  activeTab.value = "chat";
+  const session = sessions.value.find((s) => s.id === id);
+  if (session) {
+    chatModel.value = session.model === "mink" ? "mink" : "mink-s";
+  }
+  messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: id });
+}
+
+async function handleDeleteSession(id: string) {
+  await invoke("delete_session", { sessionId: id });
+  if (activeSessionId.value === id) {
+    activeSessionId.value = null;
+    messages.value = [];
+  }
+  await refreshAll();
+}
+
 async function handleCaptureNow() {
-  error.value = null;
+  notice.value = null;
   try {
     await invoke("start_capture");
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    notice.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleSendFollowUp() {
+  const q = followUpPrompt.value.trim();
+  if (!q || !activeSessionId.value || sending.value) return;
+
+  const sid = activeSessionId.value;
+  const requestId = `${Date.now()}`;
+  activeRequestId.value = requestId;
+  sending.value = true;
+  streamingAnswer.value = "";
+  followUpPrompt.value = "";
+
+  messages.value.push({
+    id: Date.now(),
+    sessionId: sid,
+    role: "user",
+    content: q,
+    createdAt: Math.floor(Date.now() / 1000),
+  });
+
+  try {
+    await invoke<string>("send_chat_message", {
+      sessionId: sid,
+      prompt: q,
+      requestId,
+      model: chatModel.value,
+    });
+    messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: sid });
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    sending.value = false;
+    streamingAnswer.value = "";
+    activeRequestId.value = null;
+  }
+}
+
+async function handleDownload(modelId: "mink-s" | "mink") {
+  downloadingModel.value = modelId;
+  notice.value = null;
+  try {
+    await invoke("download_model", { modelId });
+    await refreshAll();
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    downloadingModel.value = null;
+  }
+}
+
+async function handleSaveSettings() {
+  notice.value = null;
+  try {
+    const saved = await invoke<LensSettings>("update_settings", {
+      settings: settingsForm.value,
+    });
+    settingsForm.value = saved;
+    await refreshAll();
+    notice.value = "Settings saved";
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
   }
 }
 
 onMounted(async () => {
   unlistenProgress = await listen<DownloadProgress>("niolens://download-progress", (e) => {
     progress.value = e.payload;
-    if (e.payload.done && status.value) {
-      status.value.minkSReady = true;
+  });
+  unlistenSessions = await listen("niolens://sessions-updated", () => {
+    void refreshAll();
+  });
+  unlistenOpenSession = await listen<string>("niolens://open-session", (e) => {
+    void refreshAll().then(() => selectSession(e.payload));
+  });
+  unlistenToken = await listen<StreamToken>("niolens://stream-token", (e) => {
+    if (e.payload.requestId !== activeRequestId.value) return;
+    if (e.payload.token) {
+      streamingAnswer.value += e.payload.token;
+    }
+    if (e.payload.done) {
+      sending.value = false;
     }
   });
+
   try {
-    await refreshStatus();
+    await refreshAll();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    notice.value = err instanceof Error ? err.message : String(err);
   }
 });
 
 onUnmounted(() => {
   unlistenProgress?.();
+  unlistenSessions?.();
+  unlistenOpenSession?.();
+  unlistenToken?.();
 });
 </script>
 
 <template>
-  <main class="min-h-screen flex items-center justify-center p-5 bg-background text-foreground">
-    <section class="w-full rounded-lg border bg-card p-5 shadow-lg space-y-4">
-      <header class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="h-9 w-9 rounded-md bg-primary/15 text-primary flex items-center justify-center">
-            <Sparkles class="h-5 w-5" />
+  <div class="h-screen flex bg-background text-foreground overflow-hidden">
+    <aside class="w-64 border-r bg-card/60 flex flex-col">
+      <div class="p-3.5 border-b space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="h-7 w-7 rounded-md bg-primary/15 text-primary flex items-center justify-center">
+              <Sparkles class="h-4 w-4" />
+            </div>
+            <span class="font-semibold text-sm">NioLens</span>
           </div>
-          <div>
-            <h1 class="text-lg font-semibold leading-tight">NioLens</h1>
-            <p class="text-xs text-muted-foreground">Local screen-to-AI overlay · Offline</p>
-          </div>
-        </div>
-        <span
-          v-if="status"
-          class="rounded-full border px-2.5 py-0.5 text-xs font-mono text-muted-foreground"
-        >
-          v{{ status.version }}
-        </span>
-      </header>
-
-      <div v-if="status" class="rounded-md bg-secondary/50 p-3 text-xs space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-muted-foreground">Shortcut</span>
-          <kbd class="rounded border bg-background px-2 py-0.5 font-mono text-[11px]">
-            {{ status.hotkey }}
-          </kbd>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-muted-foreground">Model cache</span>
-          <span class="font-mono truncate max-w-[230px]">{{ status.modelsDir }}</span>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-muted-foreground">Default model</span>
-          <span v-if="status.minkSReady" class="inline-flex items-center gap-1 text-primary font-medium">
-            <CheckCircle2 class="h-3.5 w-3.5" /> Mink S ready
+          <span v-if="status" class="text-[11px] font-mono text-muted-foreground">
+            v{{ status.version }}
           </span>
-          <span v-else class="text-amber-400 font-medium">Mink S not downloaded</span>
         </div>
-      </div>
 
-      <div v-if="status && !status.minkSReady" class="space-y-2">
         <button
           type="button"
-          :disabled="downloading"
-          @click="handleDownloadMinkS"
-          class="w-full inline-flex items-center justify-center gap-2 rounded-md bg-secondary px-3 py-2 text-xs font-medium hover:bg-secondary/80 disabled:opacity-60"
+          @click="handleCaptureNow"
+          class="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
         >
-          <Download class="h-3.5 w-3.5" />
-          <span v-if="!downloading">Download Mink S (~319 MB)</span>
-          <span v-else-if="percent !== null">Downloading Mink S... {{ percent }}% ({{ downloadedMb }} MB)</span>
-          <span v-else>Downloading Mink S... {{ downloadedMb }} MB</span>
+          <Camera class="h-3.5 w-3.5" />
+          Capture ({{ status?.settings.hotkey ?? "Ctrl+Shift+L" }})
         </button>
-        <div v-if="downloading && percent !== null" class="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-          <div class="h-full bg-primary transition-all" :style="{ width: `${percent}%` }" />
+
+        <div class="grid grid-cols-2 gap-1 rounded-md bg-secondary/60 p-0.5 text-xs">
+          <button
+            type="button"
+            @click="activeTab = 'chat'"
+            class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
+            :class="activeTab === 'chat' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+          >
+            <MessageSquare class="h-3 w-3" /> Chat
+          </button>
+          <button
+            type="button"
+            @click="activeTab = 'settings'"
+            class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
+            :class="activeTab === 'settings' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+          >
+            <Settings class="h-3 w-3" /> Settings
+          </button>
         </div>
       </div>
 
-      <button
-        type="button"
-        @click="handleCaptureNow"
-        class="w-full inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
-      >
-        <Camera class="h-4 w-4" />
-        Capture Region
-      </button>
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <p class="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+          Capture History
+        </p>
+        <p v-if="sessions.length === 0" class="px-2 py-3 text-xs text-muted-foreground">
+          No captures yet. Press {{ status?.settings.hotkey ?? "Ctrl+Shift+L" }} to start.
+        </p>
+        <div
+          v-for="s in sessions"
+          :key="s.id"
+          @click="selectSession(s.id)"
+          class="group flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-xs cursor-pointer transition"
+          :class="activeSessionId === s.id && activeTab === 'chat' ? 'bg-secondary text-foreground' : 'hover:bg-secondary/50 text-muted-foreground'"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-medium text-foreground">{{ s.title || "Untitled capture" }}</p>
+            <p class="text-[10px] text-muted-foreground">{{ s.model }}</p>
+          </div>
+          <button
+            type="button"
+            title="Delete session"
+            @click.stop="handleDeleteSession(s.id)"
+            class="opacity-0 group-hover:opacity-100 rounded p-1 hover:bg-background text-muted-foreground hover:text-red-400"
+          >
+            <Trash2 class="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    </aside>
 
-      <p v-if="error" class="text-xs text-red-400 break-words">{{ error }}</p>
-    </section>
-  </main>
+    <main class="flex-1 flex flex-col min-w-0">
+      <div v-if="activeTab === 'chat'" class="flex-1 flex flex-col min-h-0">
+        <div v-if="activeSession" class="flex-1 flex flex-col min-h-0">
+          <div class="p-3 border-b bg-card/40 flex items-center gap-3">
+            <img
+              v-if="activeSession.imageDataUrl"
+              :src="activeSession.imageDataUrl"
+              alt="Capture"
+              class="h-12 w-20 rounded border object-cover bg-black"
+            />
+            <div class="min-w-0 flex-1">
+              <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
+              <p v-if="activeSession.ocrText" class="text-[11px] text-muted-foreground truncate">
+                OCR: {{ activeSession.ocrText }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-y-auto p-4 space-y-3">
+            <div
+              v-for="msg in messages"
+              :key="msg.id"
+              class="rounded-lg p-3 text-xs whitespace-pre-wrap leading-relaxed"
+              :class="msg.role === 'user' ? 'ml-12 bg-secondary text-foreground' : 'mr-8 border bg-card'"
+            >
+              <p class="text-[10px] font-medium uppercase text-muted-foreground mb-1">
+                {{ msg.role }}
+              </p>
+              {{ msg.content }}
+            </div>
+
+            <div
+              v-if="streamingAnswer"
+              class="mr-8 rounded-lg border bg-card p-3 text-xs whitespace-pre-wrap leading-relaxed"
+            >
+              <p class="text-[10px] font-medium uppercase text-primary mb-1">assistant</p>
+              {{ streamingAnswer }}
+            </div>
+          </div>
+
+          <form class="p-3 border-t flex items-center gap-2" @submit.prevent="handleSendFollowUp">
+            <button
+              type="button"
+              @click="chatModel = chatModel === 'mink-s' ? 'mink' : 'mink-s'"
+              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-2 text-xs hover:bg-secondary"
+              :class="chatModel === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
+            >
+              <Globe class="h-3.5 w-3.5" />
+              {{ chatModel === "mink" ? "Mink Web" : "Mink S" }}
+            </button>
+            <input
+              v-model="followUpPrompt"
+              type="text"
+              placeholder="Ask a follow-up..."
+              class="flex-1 rounded-md border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            <button
+              type="submit"
+              :disabled="sending"
+              class="inline-flex items-center gap-1 rounded-md bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              <Loader2 v-if="sending" class="h-3.5 w-3.5 animate-spin" />
+              <Send v-else class="h-3.5 w-3.5" />
+              Send
+            </button>
+          </form>
+        </div>
+
+        <div v-else class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <Sparkles class="h-8 w-8 text-primary/70" />
+          <div class="space-y-1">
+            <h2 class="text-sm font-medium">Ready to capture</h2>
+            <p class="text-xs text-muted-foreground max-w-xs">
+              Press <kbd class="rounded border px-1.5 py-0.5 font-mono">{{ status?.settings.hotkey ?? "Ctrl+Shift+L" }}</kbd>
+              or click <b>Capture</b> to select any screen region.
+            </p>
+          </div>
+          <div v-if="status && !status.cache.minkSReady" class="pt-2">
+            <button
+              type="button"
+              :disabled="downloadingModel !== null"
+              @click="handleDownload('mink-s')"
+              class="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium hover:bg-secondary/80"
+            >
+              <Download class="h-3.5 w-3.5" />
+              Download Mink S (~319 MB)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="flex-1 overflow-y-auto p-5 space-y-5">
+        <h2 class="text-base font-semibold">Settings &amp; Models</h2>
+
+        <div class="rounded-lg border bg-card p-4 space-y-3">
+          <div class="space-y-1">
+            <label class="text-xs font-medium">Global Capture Hotkey</label>
+            <select
+              v-model="settingsForm.hotkey"
+              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+            >
+              <option v-for="hk in HOTKEY_PRESETS" :key="hk" :value="hk">{{ hk }}</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-xs font-medium">Default Model</label>
+            <select
+              v-model="settingsForm.defaultModel"
+              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+            >
+              <option value="mink-s">Mink S (Fast offline OCR + code triage)</option>
+              <option value="mink">Mink (0.5B Scout + Web Scout live lookup)</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-xs font-medium">Idle Pod Unload Timeout (minutes)</label>
+            <input
+              v-model.number="settingsForm.idleUnloadMinutes"
+              type="number"
+              min="1"
+              max="60"
+              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+            />
+          </div>
+
+          <button
+            type="button"
+            @click="handleSaveSettings"
+            class="rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+          >
+            Save Settings
+          </button>
+        </div>
+
+        <div v-if="status" class="rounded-lg border bg-card p-4 space-y-3 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">Shared Model Cache</span>
+            <span class="text-muted-foreground">{{ status.cache.fileCount }} files · {{ cacheMb }} MB</span>
+          </div>
+          <p class="font-mono text-[11px] text-muted-foreground break-all">{{ status.cache.modelsDir }}</p>
+
+          <div class="flex items-center justify-between pt-1">
+            <span>Mink S (`mink-s-reflex-0.5b-iq3_xxs`)</span>
+            <span v-if="status.cache.minkSReady" class="inline-flex items-center gap-1 text-primary">
+              <CheckCircle2 class="h-3.5 w-3.5" /> Ready
+            </span>
+            <button
+              v-else
+              type="button"
+              :disabled="downloadingModel !== null"
+              @click="handleDownload('mink-s')"
+              class="rounded bg-secondary px-2.5 py-1 hover:bg-secondary/80"
+            >
+              Download
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <span>Mink Web Scout (`mink-scout-0.5b-q4_k_m`)</span>
+            <span v-if="status.cache.minkReady" class="inline-flex items-center gap-1 text-primary">
+              <CheckCircle2 class="h-3.5 w-3.5" /> Ready
+            </span>
+            <button
+              v-else
+              type="button"
+              :disabled="downloadingModel !== null"
+              @click="handleDownload('mink')"
+              class="rounded bg-secondary px-2.5 py-1 hover:bg-secondary/80"
+            >
+              Download
+            </button>
+          </div>
+
+          <div v-if="downloadingModel && downloadPercent !== null" class="space-y-1">
+            <div class="flex justify-between text-[11px] text-muted-foreground">
+              <span>Downloading {{ downloadingModel }}...</span>
+              <span>{{ downloadPercent }}%</span>
+            </div>
+            <div class="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+              <div class="h-full bg-primary transition-all" :style="{ width: `${downloadPercent}%` }" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="notice" class="px-4 py-2 border-t text-xs text-muted-foreground bg-card/60">
+        {{ notice }}
+      </div>
+    </main>
+  </div>
 </template>
