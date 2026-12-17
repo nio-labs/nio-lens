@@ -15,7 +15,9 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://nio-labs.github.io/nio-lens/" />
+    <meta property="og:image" content="https://nio-labs.github.io/nio-lens/screenshots/workspace.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://nio-labs.github.io/nio-lens/screenshots/workspace.png" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -342,40 +344,38 @@
       </section>
 
       <section id="preview">
-        <h2>Interface Preview</h2>
-        <div class="preview-frame">
-          <div class="preview-bar">
-            <span>NioLens v0.3.4 — Collapsible Sidebar · Watch Mode · Chat Panel</span>
-            <span class="badge-live">Watching 840×320 (AGY · Gemini 4 Hydrogen)</span>
-          </div>
-          <div class="preview-body">
-            <div class="preview-side">
-              <div style="font-weight: 700; color: var(--heading-fg)">NioLens</div>
-              <div style="padding: 6px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); text-align: center; font-weight: 600">
-                Capture (Ctrl+Shift+L)
-              </div>
-              <div style="color: var(--muted); font-size: 0.7rem; margin-top: 4px">CAPTURE HISTORY</div>
-              <div style="padding: 6px 8px; border-radius: 6px; background: var(--bg-alt)">
-                [Watch] error[E0308]: mismatched...
-              </div>
-              <div style="padding: 6px 8px; color: var(--muted)">
-                Fix this error
-              </div>
-            </div>
-            <div class="preview-main">
-              <div style="border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg-alt)">
-                <strong style="color: var(--accent)">Auto-Diagnosis (Watch Mode):</strong>
-                <p style="margin: 6px 0 0; color: var(--fg)">
-                  <code>error[E0308]</code> — expected <code>u32</code>, found <code>&amp;str</code>. Parse or convert the value before passing it to the handler.
-                </p>
-              </div>
-              <div style="display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; color: var(--muted)">
-                <span style="border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px">AGY</span>
-                <span style="border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px">Gemini 4 Hydrogen</span>
-                <span style="flex: 1; border: 1px solid var(--border); padding: 4px 10px; border-radius: 6px">Ask a follow-up...</span>
-              </div>
-            </div>
-          </div>
+        <h2>Screenshots</h2>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">
+          <figure class="card" style="margin: 0; padding: 12px">
+            <img
+              src="./screenshots/workspace.png"
+              alt="NioLens Workspace, Watch Mode &amp; Chat Panel"
+              style="width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block"
+            />
+            <figcaption style="margin-top: 10px; font-size: 0.78rem; color: var(--muted)">
+              <strong style="color: var(--heading-fg)">Workspace &amp; Watch Mode</strong> — Collapsible sidebar, live watcher, and Markdown code blocks.
+            </figcaption>
+          </figure>
+          <figure class="card" style="margin: 0; padding: 12px">
+            <img
+              src="./screenshots/overlay.png"
+              alt="NioLens Freeze-Frame Overlay &amp; Result Popup"
+              style="width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block"
+            />
+            <figcaption style="margin-top: 10px; font-size: 0.78rem; color: var(--muted)">
+              <strong style="color: var(--heading-fg)">Freeze-Frame Overlay</strong> — Drag-select, OCR, Watch, and AGY / Mink streaming popup.
+            </figcaption>
+          </figure>
+          <figure class="card" style="margin: 0; padding: 12px">
+            <img
+              src="./screenshots/settings.png"
+              alt="NioLens Settings, Model Cache &amp; CLI Bridges"
+              style="width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block"
+            />
+            <figcaption style="margin-top: 10px; font-size: 0.78rem; color: var(--muted)">
+              <strong style="color: var(--heading-fg)">Settings &amp; Models</strong> — Hotkey, AGY model picker, and shared <code>~/.nioxs/models</code> cache.
+            </figcaption>
+          </figure>
         </div>
       </section>
 

@@ -14,6 +14,23 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/workspace.png" alt="NioLens Workspace and Watch Mode" />
+      <br /><sub><b>Workspace &amp; Watch Mode</b> — Collapsible sidebar, live watcher, and Markdown code blocks</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/overlay.png" alt="NioLens Freeze-Frame Overlay" />
+      <br /><sub><b>Freeze-Frame Overlay</b> — Drag-select, OCR, Watch, and AGY / Mink streaming popup</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Features
 
 - **Hotkey → Freeze-Frame Overlay (`Ctrl+Shift+L`):** Captures the monitor under your cursor immediately so hover menus and tooltips stay frozen while you drag-select.
