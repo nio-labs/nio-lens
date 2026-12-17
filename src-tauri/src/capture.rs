@@ -27,6 +27,7 @@ pub struct FreezeFramePayload {
     pub width: u32,
     pub height: u32,
     pub data_url: String,
+    pub is_sample: bool,
 }
 
 /// Captures the primary monitor (or first available monitor) as an RGBA image.
@@ -121,6 +122,28 @@ fn linux_x11_root_capture() -> Result<RgbaImage, String> {
 
     RgbaImage::from_raw(u32::from(width), u32::from(height), rgba)
         .ok_or_else(|| "Invalid X11 image buffer size".to_string())
+}
+
+/// Generates a 1280x720 sample freeze-frame for testing the overlay when OS capture is unavailable.
+pub fn sample_test_frame() -> RgbaImage {
+    let (w, h) = (1280_u32, 720_u32);
+    let mut img = RgbaImage::from_pixel(w, h, image::Rgba([15, 23, 42, 255]));
+
+    for y in 120..600 {
+        for x in 200..1080 {
+            let is_border = x == 200 || x == 1079 || y == 120 || y == 599;
+            let is_header = y < 164;
+            let px = if is_border {
+                image::Rgba([51, 65, 85, 255])
+            } else if is_header {
+                image::Rgba([0, 128, 128, 255])
+            } else {
+                image::Rgba([30, 41, 59, 255])
+            };
+            img.put_pixel(x, y, px);
+        }
+    }
+    img
 }
 
 /// Encodes an RGBA image to PNG bytes.

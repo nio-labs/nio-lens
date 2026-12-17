@@ -7,7 +7,7 @@ mod storage;
 use agents::AgentInfo;
 use capture::{
     CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
-    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png,
+    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png, sample_test_frame,
     save_image_to_pictures, to_data_url,
 };
 use nioxs::{CacheStats, OutgoingMessage};
@@ -66,11 +66,15 @@ fn parse_shortcut_label(label: &str) -> Result<Shortcut, String> {
 }
 
 fn trigger_capture_overlay(app: &AppHandle) -> Result<(), String> {
-    let frame = capture_primary_monitor()?;
+    let (frame, is_sample) = match capture_primary_monitor() {
+        Ok(img) => (img, false),
+        Err(_) => (sample_test_frame(), true),
+    };
     let payload = FreezeFramePayload {
         width: frame.width(),
         height: frame.height(),
         data_url: to_data_url(&frame)?,
+        is_sample,
     };
 
     {

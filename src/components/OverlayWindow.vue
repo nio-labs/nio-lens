@@ -17,6 +17,7 @@ interface FreezeFramePayload {
   width: number;
   height: number;
   dataUrl: string;
+  isSample: boolean;
 }
 
 interface StreamToken {
@@ -287,6 +288,7 @@ onUnmounted(() => {
       v-if="!box"
       class="pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 rounded-full border bg-card/90 px-4 py-1.5 text-xs text-foreground shadow-lg"
     >
+      <span v-if="frame?.isSample" class="text-amber-400 mr-1.5">[Sample Overlay]</span>
       Drag to select a region · Press <kbd class="font-mono text-primary">Esc</kbd> to cancel
     </div>
 
