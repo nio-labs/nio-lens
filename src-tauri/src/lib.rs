@@ -417,7 +417,11 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray_builder = tray_builder.icon(icon);
             }
-            tray_builder.build(app)?;
+            if let Err(err) =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tray_builder.build(app)))
+            {
+                eprintln!("Warning: tray icon unavailable ({err:?}); continuing without tray.");
+            }
 
             let _ = app.global_shortcut().register(initial_shortcut);
             Ok(())
