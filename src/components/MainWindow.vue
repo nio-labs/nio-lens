@@ -482,7 +482,7 @@ onUnmounted(() => {
               class="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium hover:bg-secondary/80"
             >
               <ArrowDownTrayIcon class="h-3.5 w-3.5" />
-              Download Mink S (~319 MB)
+              Download Mink S (~280 MB + LoRAs)
             </button>
           </div>
         </div>
@@ -577,7 +577,7 @@ onUnmounted(() => {
           <p class="font-mono text-[11px] text-muted-foreground break-all">{{ status.cache.modelsDir }}</p>
 
           <div class="flex items-center justify-between pt-1">
-            <span>Mink S (`mink-s-reflex-0.5b-iq3_xxs`)</span>
+            <span>Mink S (0.5B IQ3_XXS + LoRAs, ~280 MB)</span>
             <span v-if="status.cache.minkSReady" class="inline-flex items-center gap-1 text-primary">
               <CheckCircleIcon class="h-3.5 w-3.5" /> Ready
             </span>
@@ -593,7 +593,7 @@ onUnmounted(() => {
           </div>
 
           <div class="flex items-center justify-between">
-            <span>Mink (`mink-scout-0.5b-q4_k_m`)</span>
+            <span>Mink (0.5B Scout + 1.5B Builder + LoRAs, ~1.32 GB)</span>
             <span v-if="status.cache.minkReady" class="inline-flex items-center gap-1 text-primary">
               <CheckCircleIcon class="h-3.5 w-3.5" /> Ready
             </span>
@@ -702,7 +702,7 @@ onUnmounted(() => {
             class="h-8 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
           >
             <ArrowDownTrayIcon class="h-3.5 w-3.5" />
-            Download {{ modalTargetModel === "mink" ? "Mink (~380 MB)" : "Mink S (~319 MB)" }}
+            Download {{ modalTargetModel === "mink" ? "Mink (~1.32 GB)" : "Mink S (~280 MB)" }}
           </button>
         </div>
       </div>

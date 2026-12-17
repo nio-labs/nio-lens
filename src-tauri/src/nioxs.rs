@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
@@ -11,6 +11,21 @@ pub const MINK_S_URL: &str =
 pub const MINK_SCOUT_FILENAME: &str = "mink-scout-0.5b-q4_k_m.gguf";
 pub const MINK_SCOUT_URL: &str =
     "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-scout-0.5b-q4_k_m.gguf";
+
+pub const MINK_BUILDER_FILENAME: &str = "mink-builder-1.5b-q4_k_m.gguf";
+pub const MINK_BUILDER_URL: &str =
+    "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-builder-1.5b-q4_k_m.gguf";
+
+const MINK_LORAS: &[(&str, &str)] = &[
+    (
+        "mink-lora-python-async.gguf",
+        "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-lora-python-async.gguf",
+    ),
+    (
+        "mink-lora-rust.gguf",
+        "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-lora-rust.gguf",
+    ),
+];
 
 pub const NIOXS_GATEWAY_URL: &str = "http://127.0.0.1:7460/v1/chat/completions";
 
@@ -81,73 +96,94 @@ pub fn is_mink_s_ready() -> bool {
 
 pub fn is_mink_ready() -> bool {
     has_model_file(MINK_SCOUT_FILENAME, "mink-scout")
+        && has_model_file(MINK_BUILDER_FILENAME, "mink-builder")
 }
 
-pub fn model_cache_stats() -> CacheStats {
-    let dir = shared_models_dir();
-    let mut file_count = 0usize;
-    let mut total_bytes = 0u64;
-
-    if let Ok(entries) = std::fs::read_dir(&dir) {
+fn count_dir_files(dir: &Path) -> (usize, u64) {
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.filter_map(Result::ok) {
             if let Ok(meta) = entry.metadata()
                 && meta.is_file()
             {
-                file_count += 1;
-                total_bytes += meta.len();
+                count += 1;
+                bytes += meta.len();
             }
         }
     }
+    (count, bytes)
+}
+
+pub fn model_cache_stats() -> CacheStats {
+    let dir = shared_models_dir();
+    let (base_count, base_bytes) = count_dir_files(&dir);
+    let (lora_count, lora_bytes) = count_dir_files(&dir.join("mink_loras"));
 
     CacheStats {
         models_dir: dir.to_string_lossy().into_owned(),
-        file_count,
-        total_bytes,
+        file_count: base_count + lora_count,
+        total_bytes: base_bytes + lora_bytes,
         mink_s_ready: is_mink_s_ready(),
         mink_ready: is_mink_ready(),
     }
 }
 
-fn model_spec(model_id: &str) -> Result<(&'static str, &'static str, &'static str), String> {
-    match model_id {
-        "mink-s" => Ok(("mink-s", MINK_S_FILENAME, MINK_S_URL)),
-        "mink" => Ok(("mink", MINK_SCOUT_FILENAME, MINK_SCOUT_URL)),
-        other => Err(format!("Unsupported model id: {other}")),
+fn artifact_list_for_model(model_id: &str) -> Result<Vec<(PathBuf, &'static str)>, String> {
+    let dir = shared_models_dir();
+    let loras_dir = dir.join("mink_loras");
+    let mut artifacts = match model_id {
+        "mink-s" => vec![(dir.join(MINK_S_FILENAME), MINK_S_URL)],
+        "mink" => vec![
+            (dir.join(MINK_SCOUT_FILENAME), MINK_SCOUT_URL),
+            (dir.join(MINK_BUILDER_FILENAME), MINK_BUILDER_URL),
+        ],
+        other => return Err(format!("Unsupported model id: {other}")),
+    };
+
+    for (lora_file, lora_url) in MINK_LORAS {
+        artifacts.push((loras_dir.join(lora_file), *lora_url));
     }
+
+    Ok(artifacts)
 }
 
-/// Downloads `mink-s` or `mink` into `~/.nioxs/models` while emitting `niolens://download-progress`.
-pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
-    let (id, filename, url) = model_spec(model_id)?;
-    let dir = shared_models_dir();
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
-
-    let target = dir.join(filename);
-    if target.is_file() {
-        let size = tokio::fs::metadata(&target).await.map(|m| m.len()).ok();
-        let _ = app.emit(
-            "niolens://download-progress",
-            DownloadProgress {
-                model_id: id.to_string(),
-                downloaded_bytes: size.unwrap_or(0),
-                total_bytes: size,
-                done: true,
-            },
-        );
-        return Ok(target);
+async fn download_single_artifact(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    model_id: &str,
+    target: &Path,
+    url: &str,
+    optional: bool,
+) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
     }
 
-    let tmp_path = dir.join(format!("{filename}.part"));
-    let client = reqwest::Client::new();
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Download request failed: {e}"))?;
+    if target.is_file() {
+        return Ok(());
+    }
+
+    let tmp_path = target.with_extension("gguf.part");
+    let resp = match client.get(url).send().await {
+        Ok(r) => r,
+        Err(e) if optional => {
+            eprintln!("Optional LoRA download skipped ({url}): {e}");
+            return Ok(());
+        }
+        Err(e) => return Err(format!("Download request failed: {e}")),
+    };
 
     if !resp.status().is_success() {
+        if optional {
+            eprintln!(
+                "Optional LoRA download skipped ({url}): HTTP {}",
+                resp.status()
+            );
+            return Ok(());
+        }
         return Err(format!("Download failed with HTTP {}", resp.status()));
     }
 
@@ -168,7 +204,7 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, 
         let _ = app.emit(
             "niolens://download-progress",
             DownloadProgress {
-                model_id: id.to_string(),
+                model_id: model_id.to_string(),
                 downloaded_bytes,
                 total_bytes,
                 done: false,
@@ -181,21 +217,35 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, 
         .map_err(|e| format!("Failed to flush model file: {e}"))?;
     drop(file);
 
-    tokio::fs::rename(&tmp_path, &target)
+    tokio::fs::rename(&tmp_path, target)
         .await
         .map_err(|e| format!("Failed to finalize model file: {e}"))?;
+
+    Ok(())
+}
+
+/// Downloads `mink-s` or `mink` (Scout + Builder) along with `mink_loras` into `~/.nioxs/models`.
+pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
+    let artifacts = artifact_list_for_model(model_id)?;
+    let client = reqwest::Client::new();
+    let primary_count = if model_id == "mink" { 2 } else { 1 };
+
+    for (idx, (target, url)) in artifacts.iter().enumerate() {
+        let is_optional_lora = idx >= primary_count;
+        download_single_artifact(app, &client, model_id, target, url, is_optional_lora).await?;
+    }
 
     let _ = app.emit(
         "niolens://download-progress",
         DownloadProgress {
-            model_id: id.to_string(),
-            downloaded_bytes,
-            total_bytes,
+            model_id: model_id.to_string(),
+            downloaded_bytes: 0,
+            total_bytes: None,
             done: true,
         },
     );
 
-    Ok(target)
+    Ok(artifacts[0].0.clone())
 }
 
 #[derive(Deserialize)]
@@ -230,7 +280,7 @@ pub fn parse_sse_token(line: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Streams a multi-turn conversation to the local `nio-xs` gateway (`mink-s` or `mink` Web Scout).
+/// Streams a multi-turn conversation to the local `nio-xs` gateway (`mink-s` or `mink`).
 pub async fn chat_stream(
     app: &AppHandle,
     request_id: &str,
@@ -316,5 +366,13 @@ mod tests {
         let line = r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#;
         assert_eq!(parse_sse_token(line).as_deref(), Some("Hello"));
         assert_eq!(parse_sse_token("data: [DONE]"), None);
+    }
+
+    #[test]
+    fn mink_downloads_both_pods_and_loras() {
+        let mink_s = artifact_list_for_model("mink-s").expect("mink-s artifacts");
+        assert_eq!(mink_s.len(), 3);
+        let mink = artifact_list_for_model("mink").expect("mink artifacts");
+        assert_eq!(mink.len(), 4);
     }
 }
