@@ -73,8 +73,8 @@ const downloadingModel = ref(false);
 const activeRequestId = ref<string | null>(null);
 
 const {
-  supported: voiceSupported,
   listening: voiceListening,
+  voiceError,
   toggle: toggleVoice,
 } = useVoiceInput((text) => {
   prompt.value = text;
@@ -378,10 +378,9 @@ onUnmounted(() => {
           class="h-8 flex-1 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <button
-          v-if="voiceSupported"
           type="button"
           title="Voice input (Ctrl+Space)"
-          @click="toggleVoice"
+          @click="toggleVoice(); if (voiceError) statusNote = voiceError;"
           class="h-8 inline-flex items-center justify-center rounded-md border px-2 text-xs hover:bg-secondary"
           :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
         >

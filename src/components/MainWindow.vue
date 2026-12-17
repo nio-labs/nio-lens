@@ -113,8 +113,8 @@ const settingsForm = ref<LensSettings>({
 const notice = ref<string | null>(null);
 
 const {
-  supported: voiceSupported,
   listening: voiceListening,
+  voiceError,
   toggle: toggleVoice,
 } = useVoiceInput((text) => {
   followUpPrompt.value = text;
@@ -460,10 +460,9 @@ onUnmounted(() => {
               class="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <button
-              v-if="voiceSupported"
               type="button"
-              title="Voice input"
-              @click="toggleVoice"
+              title="Voice input (Ctrl+Space)"
+              @click="toggleVoice(); if (voiceError) notice = voiceError;"
               class="h-9 inline-flex items-center justify-center rounded-md border px-2.5 text-xs hover:bg-secondary"
               :class="voiceListening ? 'border-red-400 text-red-400 animate-pulse' : 'text-muted-foreground'"
             >
