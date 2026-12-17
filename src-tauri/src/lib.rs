@@ -4,7 +4,7 @@ mod nioxs;
 mod ocr;
 mod storage;
 
-use agents::AgentInfo;
+use agents::{AgentInfo, AgyModelOption};
 use capture::{
     CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
     copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png, sample_test_frame,
@@ -114,6 +114,11 @@ fn list_agents() -> Vec<AgentInfo> {
 }
 
 #[tauri::command]
+async fn list_agy_models() -> Vec<AgyModelOption> {
+    agents::list_agy_models().await
+}
+
+#[tauri::command]
 fn start_capture(app: AppHandle) -> Result<(), String> {
     trigger_capture_overlay(&app)
 }
@@ -189,6 +194,7 @@ async fn download_model(app: AppHandle, model_id: String) -> Result<String, Stri
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn ask_selection(
     app: AppHandle,
     state: State<'_, FreezeFrameState>,
@@ -197,21 +203,32 @@ async fn ask_selection(
     prompt: String,
     request_id: String,
     model: Option<String>,
+    agent_model: Option<String>,
 ) -> Result<AskResult, String> {
     let (png, thumb_url) = {
         let cropped = get_cropped_frame(&state, rect)?;
         (encode_png(&cropped)?, to_data_url(&cropped).ok())
     };
     let ocr_text = ocr::extract_text_from_png(&png).await.unwrap_or_default();
+    let settings = storage.get_settings()?;
 
     let selected_model = match model {
         Some(m) if !m.is_empty() => m,
-        _ => storage.get_settings()?.default_model,
+        _ => settings.default_model,
     };
+    let effective_agent_model = agent_model.or(settings.agy_model);
 
     let answer = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
-        agents::run_agent_stream(&app, &request_id, agent_id, &prompt, &ocr_text, Some(&png))
-            .await?
+        agents::run_agent_stream(
+            &app,
+            &request_id,
+            agent_id,
+            &prompt,
+            &ocr_text,
+            Some(&png),
+            effective_agent_model.as_deref(),
+        )
+        .await?
     } else {
         let user_content = if ocr_text.trim().is_empty() {
             prompt.clone()
@@ -310,13 +327,16 @@ async fn send_chat_message(
     prompt: String,
     request_id: String,
     model: Option<String>,
+    agent_model: Option<String>,
 ) -> Result<String, String> {
     let session = storage
         .get_session(&session_id)?
         .ok_or_else(|| "Session not found".to_string())?;
     let history = storage.get_messages(&session_id)?;
+    let settings = storage.get_settings()?;
 
     let active_model = model.unwrap_or(session.model);
+    let effective_agent_model = agent_model.or(settings.agy_model);
     let answer = if let Some(agent_id) = active_model.strip_prefix("agent:") {
         let mut transcript = String::new();
         for msg in &history {
@@ -330,6 +350,7 @@ async fn send_chat_message(
             &transcript,
             &session.ocr_text,
             None,
+            effective_agent_model.as_deref(),
         )
         .await?
     } else {
@@ -464,6 +485,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             niolens_status,
             list_agents,
+            list_agy_models,
             start_capture,
             cancel_capture,
             copy_selection_image,

@@ -39,6 +39,11 @@ interface AgentInfo {
   installed: boolean;
 }
 
+interface AgyModelOption {
+  id: string;
+  label: string;
+}
+
 interface Box {
   x: number;
   y: number;
@@ -55,6 +60,8 @@ const box = ref<Box | null>(null);
 
 const prompt = ref("");
 const model = ref<string>("mink-s");
+const agyModel = ref<string>("");
+const agyModels = ref<AgyModelOption[]>([]);
 const installedAgents = ref<AgentInfo[]>([]);
 const asking = ref(false);
 const answer = ref("");
@@ -178,7 +185,7 @@ async function handleAsk(customPrompt?: string) {
   statusNote.value = model.value.startsWith("agent:")
     ? `Running ${model.value.replace("agent:", "")}...`
     : model.value === "mink"
-      ? "Reading screen (OCR) → Mink (Web Scout)..."
+      ? "Reading screen (OCR) → Mink..."
       : "Reading screen (OCR) → Mink S...";
 
   try {
@@ -187,6 +194,7 @@ async function handleAsk(customPrompt?: string) {
       prompt: q,
       requestId,
       model: model.value,
+      agentModel: model.value === "agent:agy" && agyModel.value ? agyModel.value : null,
     });
     sessionId.value = res.sessionId;
     if (!answer.value && res.answer) {
@@ -245,11 +253,17 @@ onMounted(async () => {
   try {
     const [list, settings] = await Promise.all([
       invoke<AgentInfo[]>("list_agents"),
-      invoke<{ defaultModel: string }>("get_settings"),
+      invoke<{ defaultModel: string; agyModel?: string | null }>("get_settings"),
     ]);
     installedAgents.value = list.filter((a) => a.installed);
     if (settings.defaultModel) {
       model.value = settings.defaultModel;
+    }
+    if (settings.agyModel) {
+      agyModel.value = settings.agyModel;
+    }
+    if (installedAgents.value.some((a) => a.id === "agy")) {
+      agyModels.value = await invoke<AgyModelOption[]>("list_agy_models");
     }
   } catch {
     installedAgents.value = [];
@@ -348,7 +362,7 @@ onUnmounted(() => {
         <input
           v-model="prompt"
           type="text"
-          :placeholder="model === 'mink' ? 'Ask Mink (Web Scout)...' : 'Ask Mink S about this selection...'"
+          :placeholder="model === 'mink' ? 'Ask Mink...' : 'Ask about this selection...'"
           class="h-8 flex-1 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <button
@@ -387,21 +401,38 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <select
-          v-model="model"
-          class="rounded border bg-background text-foreground px-2 py-1 text-[11px]"
-        >
-          <option value="mink-s" class="bg-background text-foreground">Mink S (Offline)</option>
-          <option value="mink" class="bg-background text-foreground">Mink (Web Scout)</option>
-          <option
-            v-for="ag in installedAgents"
-            :key="ag.id"
-            :value="`agent:${ag.id}`"
-            class="bg-background text-foreground"
+        <div class="flex items-center gap-1.5">
+          <select
+            v-model="model"
+            class="rounded border bg-background text-foreground px-2 py-1 text-[11px]"
           >
-            {{ ag.label }} ({{ ag.command }})
-          </option>
-        </select>
+            <option value="mink-s" class="bg-background text-foreground">Mink S (Offline)</option>
+            <option value="mink" class="bg-background text-foreground">Mink</option>
+            <option
+              v-for="ag in installedAgents"
+              :key="ag.id"
+              :value="`agent:${ag.id}`"
+              class="bg-background text-foreground"
+            >
+              {{ ag.label }} ({{ ag.command }})
+            </option>
+          </select>
+          <select
+            v-if="model === 'agent:agy' && agyModels.length > 0"
+            v-model="agyModel"
+            class="max-w-[140px] rounded border bg-background text-foreground px-1.5 py-1 text-[11px]"
+          >
+            <option value="" class="bg-background text-foreground">Default</option>
+            <option
+              v-for="m in agyModels"
+              :key="m.id"
+              :value="m.id"
+              class="bg-background text-foreground"
+            >
+              {{ m.label }}
+            </option>
+          </select>
+        </div>
       </div>
 
       <p v-if="statusNote" class="text-[11px] text-muted-foreground">{{ statusNote }}</p>

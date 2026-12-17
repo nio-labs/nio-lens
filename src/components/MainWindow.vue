@@ -25,7 +25,13 @@ interface CacheStats {
 interface LensSettings {
   hotkey: string;
   defaultModel: string;
+  agyModel: string | null;
   idleUnloadMinutes: number;
+}
+
+interface AgyModelOption {
+  id: string;
+  label: string;
 }
 
 interface AgentInfo {
@@ -87,6 +93,8 @@ const messages = ref<ChatMessage[]>([]);
 
 const followUpPrompt = ref("");
 const chatModel = ref<string>("mink-s");
+const chatAgyModel = ref<string>("");
+const agyModels = ref<AgyModelOption[]>([]);
 const sending = ref(false);
 const streamingAnswer = ref("");
 const activeRequestId = ref<string | null>(null);
@@ -98,6 +106,7 @@ const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
 const settingsForm = ref<LensSettings>({
   hotkey: "Ctrl+Shift+L",
   defaultModel: "mink-s",
+  agyModel: null,
   idleUnloadMinutes: 5,
 });
 const notice = ref<string | null>(null);
@@ -130,7 +139,17 @@ async function refreshAll() {
   ]);
   status.value = st;
   settingsForm.value = { ...st.settings };
+  if (st.settings.agyModel) {
+    chatAgyModel.value = st.settings.agyModel;
+  }
   sessions.value = list;
+  if (st.agents.some((a) => a.id === "agy" && a.installed) && agyModels.value.length === 0) {
+    invoke<AgyModelOption[]>("list_agy_models")
+      .then((mods) => {
+        agyModels.value = mods;
+      })
+      .catch(() => {});
+  }
   if (activeSessionId.value) {
     await selectSession(activeSessionId.value);
   } else if (list.length > 0) {
@@ -202,6 +221,7 @@ async function handleSendFollowUp() {
       prompt: q,
       requestId,
       model: chatModel.value,
+      agentModel: chatModel.value === "agent:agy" && chatAgyModel.value ? chatAgyModel.value : null,
     });
     messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: sid });
   } catch (err) {
@@ -399,7 +419,7 @@ onUnmounted(() => {
               class="h-9 rounded-md border bg-background text-foreground px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             >
               <option value="mink-s" class="bg-background text-foreground">Mink S</option>
-              <option value="mink" class="bg-background text-foreground">Mink Web</option>
+              <option value="mink" class="bg-background text-foreground">Mink</option>
               <option
                 v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
                 :key="ag.id"
@@ -407,6 +427,21 @@ onUnmounted(() => {
                 class="bg-background text-foreground"
               >
                 {{ ag.label }}
+              </option>
+            </select>
+            <select
+              v-if="chatModel === 'agent:agy' && agyModels.length > 0"
+              v-model="chatAgyModel"
+              class="h-9 max-w-[175px] rounded-md border bg-background text-foreground px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="" class="bg-background text-foreground">AGY Default</option>
+              <option
+                v-for="m in agyModels"
+                :key="m.id"
+                :value="m.id"
+                class="bg-background text-foreground"
+              >
+                {{ m.label }}
               </option>
             </select>
             <input
@@ -479,7 +514,7 @@ onUnmounted(() => {
                 Mink S (Fast offline OCR + code triage)
               </option>
               <option value="mink" class="bg-background text-foreground">
-                Mink (0.5B Scout + Web Scout live lookup)
+                Mink (0.5B Scout + 1.5B Builder)
               </option>
               <option
                 v-for="ag in (status?.agents ?? []).filter((a) => a.installed)"
@@ -488,6 +523,28 @@ onUnmounted(() => {
                 class="bg-background text-foreground"
               >
                 {{ ag.label }} ({{ ag.command }} CLI)
+              </option>
+            </select>
+          </div>
+
+          <div
+            v-if="settingsForm.defaultModel === 'agent:agy' && agyModels.length > 0"
+            class="space-y-1"
+          >
+            <label class="text-xs font-medium">AGY Model</label>
+            <select
+              :value="settingsForm.agyModel ?? ''"
+              @change="settingsForm.agyModel = ($event.target as HTMLSelectElement).value || null"
+              class="w-full rounded-md border bg-background text-foreground px-3 py-2 text-xs"
+            >
+              <option value="" class="bg-background text-foreground">AGY Default</option>
+              <option
+                v-for="m in agyModels"
+                :key="m.id"
+                :value="m.id"
+                class="bg-background text-foreground"
+              >
+                {{ m.label }}
               </option>
             </select>
           </div>
@@ -536,7 +593,7 @@ onUnmounted(() => {
           </div>
 
           <div class="flex items-center justify-between">
-            <span>Mink Web Scout (`mink-scout-0.5b-q4_k_m`)</span>
+            <span>Mink (`mink-scout-0.5b-q4_k_m`)</span>
             <span v-if="status.cache.minkReady" class="inline-flex items-center gap-1 text-primary">
               <CheckCircleIcon class="h-3.5 w-3.5" /> Ready
             </span>
@@ -600,14 +657,14 @@ onUnmounted(() => {
             {{
               (modalTargetModel === "mink-s" ? status?.cache.minkSReady : status?.cache.minkReady)
                 ? "Start Local NioXS Gateway"
-                : `Download ${modalTargetModel === "mink" ? "Mink Web Scout" : "Mink S"}`
+                : `Download ${modalTargetModel === "mink" ? "Mink" : "Mink S"}`
             }}
           </h3>
           <p class="text-xs text-muted-foreground leading-relaxed">
             <template
               v-if="!(modalTargetModel === 'mink-s' ? status?.cache.minkSReady : status?.cache.minkReady)"
             >
-              <b>{{ modalTargetModel === "mink" ? "Mink Web Scout" : "Mink S" }}</b> is not in your
+              <b>{{ modalTargetModel === "mink" ? "Mink" : "Mink S" }}</b> is not in your
               local cache yet. Download it to <code class="text-foreground">~/.nioxs/models</code>,
               or switch to an installed CLI agent.
             </template>

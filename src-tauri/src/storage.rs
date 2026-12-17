@@ -34,6 +34,7 @@ pub struct ChatMessage {
 pub struct LensSettings {
     pub hotkey: String,
     pub default_model: String,
+    pub agy_model: Option<String>,
     pub idle_unload_minutes: u32,
 }
 
@@ -42,6 +43,7 @@ impl Default for LensSettings {
         Self {
             hotkey: "Ctrl+Shift+L".to_string(),
             default_model: "mink-s".to_string(),
+            agy_model: None,
             idle_unload_minutes: 5,
         }
     }
@@ -268,6 +270,13 @@ impl StorageState {
             match row.0.as_str() {
                 "hotkey" => settings.hotkey = row.1,
                 "default_model" => settings.default_model = row.1,
+                "agy_model" => {
+                    settings.agy_model = if row.1.trim().is_empty() {
+                        None
+                    } else {
+                        Some(row.1)
+                    };
+                }
                 "idle_unload_minutes" => {
                     if let Ok(mins) = row.1.parse::<u32>() {
                         settings.idle_unload_minutes = mins;
@@ -287,6 +296,7 @@ impl StorageState {
         let pairs = [
             ("hotkey", settings.hotkey.clone()),
             ("default_model", settings.default_model.clone()),
+            ("agy_model", settings.agy_model.clone().unwrap_or_default()),
             (
                 "idle_unload_minutes",
                 settings.idle_unload_minutes.to_string(),
@@ -329,12 +339,14 @@ mod tests {
         let updated = LensSettings {
             hotkey: "Alt+Shift+Space".to_string(),
             default_model: "mink".to_string(),
+            agy_model: Some("gemini-4-neon-medium".to_string()),
             idle_unload_minutes: 10,
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
         assert_eq!(loaded.hotkey, "Alt+Shift+Space");
         assert_eq!(loaded.default_model, "mink");
+        assert_eq!(loaded.agy_model.as_deref(), Some("gemini-4-neon-medium"));
         assert_eq!(loaded.idle_unload_minutes, 10);
     }
 }

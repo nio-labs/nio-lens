@@ -16,6 +16,13 @@ pub struct AgentInfo {
     pub installed: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgyModelOption {
+    pub id: String,
+    pub label: String,
+}
+
 struct AgentSpec {
     id: &'static str,
     label: &'static str,
@@ -117,14 +124,68 @@ pub fn build_agent_prompt(prompt: &str, ocr_text: &str, image_path: Option<&Path
     parts.join("\n\n")
 }
 
+/// Parses `agy models` output into `(id, label)` pairs, stripping terminal spinner frames.
+pub fn parse_agy_models(raw: &str) -> Vec<AgyModelOption> {
+    let mut models = Vec::new();
+    for line in raw.lines() {
+        let segment = line.rsplit('\r').next().unwrap_or(line).trim();
+        if segment.is_empty() || segment.contains("Fetching available models") {
+            continue;
+        }
+        let mut parts = segment.splitn(2, char::is_whitespace);
+        let Some(id) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let label = parts
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id);
+        if id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        {
+            models.push(AgyModelOption {
+                id: id.to_string(),
+                label: label.to_string(),
+            });
+        }
+    }
+    models
+}
+
+/// Lists available models from `agy models` when `agy` is installed.
+pub async fn list_agy_models() -> Vec<AgyModelOption> {
+    if !is_command_on_path("agy") {
+        return Vec::new();
+    }
+    let Ok(output) = Command::new("agy").arg("models").output().await else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_agy_models(&String::from_utf8_lossy(&output.stdout))
+}
+
 /// Resolves the CLI binary and non-interactive arguments for a supported agent ID.
 pub fn resolve_agent_args(
     agent_id: &str,
     full_prompt: &str,
+    model_override: Option<&str>,
 ) -> Result<(&'static str, Vec<String>), String> {
     match agent_id {
         "nio" => Ok(("nio", vec!["-p".into(), full_prompt.into()])),
-        "agy" => Ok(("agy", vec!["-p".into(), full_prompt.into()])),
+        "agy" => {
+            let mut args = Vec::new();
+            if let Some(m) = model_override.map(str::trim).filter(|s| !s.is_empty()) {
+                args.push("--model".into());
+                args.push(m.into());
+            }
+            args.push("-p".into());
+            args.push(full_prompt.into());
+            Ok(("agy", args))
+        }
         "claude" => Ok(("claude", vec!["-p".into(), full_prompt.into()])),
         "codex" => Ok(("codex", vec!["exec".into(), full_prompt.into()])),
         "opencode" => Ok(("opencode", vec!["run".into(), full_prompt.into()])),
@@ -150,6 +211,7 @@ pub async fn run_agent_stream(
     prompt: &str,
     ocr_text: &str,
     png_bytes: Option<&[u8]>,
+    model_override: Option<&str>,
 ) -> Result<String, String> {
     let mut temp_path: Option<PathBuf> = None;
     if let Some(bytes) = png_bytes {
@@ -161,7 +223,7 @@ pub async fn run_agent_stream(
     }
 
     let full_prompt = build_agent_prompt(prompt, ocr_text, temp_path.as_deref());
-    let (cmd, args) = resolve_agent_args(agent_id, &full_prompt)?;
+    let (cmd, args) = resolve_agent_args(agent_id, &full_prompt, model_override)?;
 
     let mut child = Command::new(cmd)
         .args(&args)
@@ -243,15 +305,33 @@ mod tests {
 
     #[test]
     fn resolves_agent_cli_args() {
-        let (cmd, args) = resolve_agent_args("claude", "hello").expect("claude args");
+        let (cmd, args) = resolve_agent_args("claude", "hello", None).expect("claude args");
         assert_eq!(cmd, "claude");
         assert_eq!(args, vec!["-p", "hello"]);
 
-        let (cmd2, args2) = resolve_agent_args("codex", "hello").expect("codex args");
+        let (cmd_agy, args_agy) =
+            resolve_agent_args("agy", "hello", Some("gemini-4-neon-medium")).expect("agy args");
+        assert_eq!(cmd_agy, "agy");
+        assert_eq!(
+            args_agy,
+            vec!["--model", "gemini-4-neon-medium", "-p", "hello"]
+        );
+
+        let (cmd2, args2) = resolve_agent_args("codex", "hello", None).expect("codex args");
         assert_eq!(cmd2, "codex");
         assert_eq!(args2, vec!["exec", "hello"]);
 
-        assert!(resolve_agent_args("unknown", "hello").is_err());
+        assert!(resolve_agent_args("unknown", "hello", None).is_err());
+    }
+
+    #[test]
+    fn parses_agy_models_output() {
+        let raw = "\r⠋ Fetching available models...\rgemini-4-neon-medium  Gemini 4 Neon (Medium)\nclaude-sonnet-5-5-high  Claude Sonnet 5.5 (High)\n";
+        let models = parse_agy_models(raw);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "gemini-4-neon-medium");
+        assert_eq!(models[0].label, "Gemini 4 Neon (Medium)");
+        assert_eq!(models[1].id, "claude-sonnet-5-5-high");
     }
 
     #[test]
