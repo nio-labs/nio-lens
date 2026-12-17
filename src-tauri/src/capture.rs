@@ -76,6 +76,8 @@ fn linux_x11_or_cli_fallback() -> Result<RgbaImage, String> {
     let tmp = std::env::temp_dir().join("niolens-fallback-cap.png");
     let candidates: &[(&str, &[&str])] = &[
         ("grim", &[]),
+        ("spectacle", &["-b", "-n", "-o"]),
+        ("gnome-screenshot", &["-f"]),
         ("scrot", &["-o"]),
         ("import", &["-window", "root"]),
     ];
@@ -218,6 +220,103 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to copy text: {e}"))
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureDiagnostics {
+    pub os: String,
+    pub display_server: String,
+    pub monitor_count: usize,
+    pub capture_ready: bool,
+    pub note: Option<String>,
+}
+
+/// Inspects current OS display server, monitor count, and screen capture readiness.
+pub fn get_capture_diagnostics() -> CaptureDiagnostics {
+    let os = std::env::consts::OS.to_string();
+    let monitor_count = xcap::Monitor::all().map(|m| m.len()).unwrap_or(0);
+
+    #[cfg(target_os = "linux")]
+    let display_server = {
+        let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+        if !session.is_empty() {
+            session
+        } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            "wayland".to_string()
+        } else if std::env::var_os("DISPLAY").is_some() {
+            "x11".to_string()
+        } else {
+            "headless".to_string()
+        }
+    };
+    #[cfg(not(target_os = "linux"))]
+    let display_server = os.clone();
+
+    let (capture_ready, note) = if monitor_count > 0 {
+        #[cfg(target_os = "macos")]
+        {
+            let can_cap = xcap::Monitor::all()
+                .ok()
+                .and_then(|m| m.into_iter().next())
+                .and_then(|m| m.capture_image().ok())
+                .is_some();
+            if can_cap {
+                (true, None)
+            } else {
+                (
+                    false,
+                    Some("Grant Screen Recording permission in System Settings → Privacy & Security.".to_string()),
+                )
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            (true, None)
+        }
+    } else if display_server == "wayland" {
+        (
+            false,
+            Some("Wayland session detected without xdg-desktop-portal monitor access; install `grim` or enable screen portal.".to_string()),
+        )
+    } else {
+        (
+            false,
+            Some("No active display monitor detected; you can still Open/Paste/Drop images into the overlay.".to_string()),
+        )
+    };
+
+    CaptureDiagnostics {
+        os,
+        display_server,
+        monitor_count,
+        capture_ready,
+        note,
+    }
+}
+
+/// Opens the OS Screen Recording / Privacy settings panel when supported.
+pub fn open_privacy_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .spawn()
+            .map_err(|e| format!("Failed to open System Settings: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "ms-settings:privacy"])
+            .spawn()
+            .map_err(|e| format!("Failed to open Windows Privacy Settings: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Err("Open your desktop environment's Screen Sharing / Portal settings if Wayland capture is blocked.".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +352,12 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("too small"));
+    }
+
+    #[test]
+    fn reports_capture_diagnostics() {
+        let diag = get_capture_diagnostics();
+        assert_eq!(diag.os, std::env::consts::OS);
+        assert!(!diag.display_server.is_empty());
     }
 }

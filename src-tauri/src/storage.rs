@@ -29,6 +29,34 @@ pub struct ChatMessage {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayPreset {
+    pub label: String,
+    pub prompt: String,
+}
+
+pub fn default_presets() -> Vec<OverlayPreset> {
+    vec![
+        OverlayPreset {
+            label: "Explain".to_string(),
+            prompt: "Explain clearly what is shown in this capture.".to_string(),
+        },
+        OverlayPreset {
+            label: "Fix Error".to_string(),
+            prompt: "Diagnose the error shown and give a concise fix.".to_string(),
+        },
+        OverlayPreset {
+            label: "Translate".to_string(),
+            prompt: "Translate the text in this capture to English cleanly.".to_string(),
+        },
+        OverlayPreset {
+            label: "Extract Table".to_string(),
+            prompt: "Extract any structured data or table as clean Markdown.".to_string(),
+        },
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LensSettings {
@@ -36,6 +64,8 @@ pub struct LensSettings {
     pub default_model: String,
     pub agy_model: Option<String>,
     pub idle_unload_minutes: u32,
+    #[serde(default = "default_presets")]
+    pub presets: Vec<OverlayPreset>,
 }
 
 impl Default for LensSettings {
@@ -45,6 +75,7 @@ impl Default for LensSettings {
             default_model: "mink-s".to_string(),
             agy_model: None,
             idle_unload_minutes: 5,
+            presets: default_presets(),
         }
     }
 }
@@ -292,6 +323,13 @@ impl StorageState {
                         settings.idle_unload_minutes = mins;
                     }
                 }
+                "presets" => {
+                    if let Ok(parsed) = serde_json::from_str::<Vec<OverlayPreset>>(&row.1)
+                        && !parsed.is_empty()
+                    {
+                        settings.presets = parsed;
+                    }
+                }
                 _ => {}
             }
         }
@@ -303,6 +341,8 @@ impl StorageState {
             .conn
             .lock()
             .map_err(|_| "Storage lock poisoned".to_string())?;
+        let presets_json = serde_json::to_string(&settings.presets)
+            .map_err(|e| format!("Failed to serialize presets: {e}"))?;
         let pairs = [
             ("hotkey", settings.hotkey.clone()),
             ("default_model", settings.default_model.clone()),
@@ -311,6 +351,7 @@ impl StorageState {
                 "idle_unload_minutes",
                 settings.idle_unload_minutes.to_string(),
             ),
+            ("presets", presets_json),
         ];
         for (k, v) in pairs {
             conn.execute(
@@ -351,6 +392,10 @@ mod tests {
             default_model: "mink".to_string(),
             agy_model: Some("gemini-4-neon-medium".to_string()),
             idle_unload_minutes: 10,
+            presets: vec![OverlayPreset {
+                label: "Code Review".to_string(),
+                prompt: "Review this code snippet.".to_string(),
+            }],
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
@@ -358,6 +403,8 @@ mod tests {
         assert_eq!(loaded.default_model, "mink");
         assert_eq!(loaded.agy_model.as_deref(), Some("gemini-4-neon-medium"));
         assert_eq!(loaded.idle_unload_minutes, 10);
+        assert_eq!(loaded.presets.len(), 1);
+        assert_eq!(loaded.presets[0].label, "Code Review");
 
         db.delete_session("s1").expect("delete session");
         assert!(db.list_sessions(10).expect("list after delete").is_empty());

@@ -7,8 +7,10 @@ mod watcher;
 
 use agents::{AgentInfo, AgyModelOption};
 use capture::{
-    CropRect, FreezeFramePayload, FreezeFrameState, capture_monitor_near, copy_image_to_clipboard,
-    copy_text_to_clipboard, crop_region, encode_png, sample_test_frame, to_data_url,
+    CaptureDiagnostics, CropRect, FreezeFramePayload, FreezeFrameState, capture_monitor_near,
+    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png,
+    get_capture_diagnostics as probe_capture_diagnostics,
+    open_privacy_settings as launch_privacy_settings, sample_test_frame, to_data_url,
 };
 use nioxs::{CacheStats, ManagedNioxsState, OutgoingMessage};
 use serde::Serialize;
@@ -35,6 +37,14 @@ struct AppStatus {
     cache: CacheStats,
     settings: LensSettings,
     agents: Vec<AgentInfo>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PinPayload {
+    title: String,
+    content: String,
+    model: String,
 }
 
 #[derive(Serialize)]
@@ -166,6 +176,16 @@ fn list_agents() -> Vec<AgentInfo> {
 #[tauri::command]
 async fn list_agy_models() -> Vec<AgyModelOption> {
     agents::list_agy_models().await
+}
+
+#[tauri::command]
+fn get_capture_diagnostics() -> CaptureDiagnostics {
+    probe_capture_diagnostics()
+}
+
+#[tauri::command]
+fn open_privacy_settings() -> Result<(), String> {
+    launch_privacy_settings()
 }
 
 #[tauri::command]
@@ -390,6 +410,29 @@ fn clear_sessions(app: AppHandle, storage: State<'_, StorageState>) -> Result<()
 }
 
 #[tauri::command]
+fn pin_card(app: AppHandle, title: String, content: String, model: String) -> Result<(), String> {
+    let payload = PinPayload {
+        title,
+        content,
+        model,
+    };
+    if let Some(win) = app.get_webview_window("pin") {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    let _ = app.emit("niolens://pin-payload", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn close_pin_card(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("pin") {
+        let _ = win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn continue_in_chat(
     app: AppHandle,
     state: State<'_, FreezeFrameState>,
@@ -435,13 +478,21 @@ async fn send_chat_message(
             transcript.push_str(&format!("{}: {}\n\n", msg.role, msg.content));
         }
         transcript.push_str(&format!("user: {prompt}"));
+        let session_png = session
+            .image_data_url
+            .as_deref()
+            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
+            .and_then(|b64| {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.decode(b64).ok()
+            });
         agents::run_agent_stream(
             &app,
             &request_id,
             agent_id,
             &transcript,
             &session.ocr_text,
-            None,
+            session_png.as_deref(),
             effective_agent_model.as_deref(),
         )
         .await?
@@ -646,7 +697,7 @@ async fn run_watch_tick(app: &AppHandle) {
     };
     let ocr_text = ocr::extract_text_from_png(&png).await.unwrap_or_default();
 
-    let should_diagnose = {
+    let diff_opt: Option<String> = {
         let state = app.state::<WatcherState>();
         let Ok(mut guard) = state.active.lock() else {
             return;
@@ -655,23 +706,29 @@ async fn run_watch_tick(app: &AppHandle) {
             return;
         };
         active.last_pixel_hash = pixel_hash;
-        if ocr_text.trim().is_empty() || ocr_text == active.last_ocr_text {
-            false
+        let norm_new = watcher::normalize_ocr_for_diff(&ocr_text);
+        let norm_prev = watcher::normalize_ocr_for_diff(&active.last_ocr_text);
+        if norm_new.is_empty() || norm_new == norm_prev {
+            None
         } else {
+            let diff_lines = watcher::extract_diff_lines(&active.last_ocr_text, &ocr_text);
             active.last_ocr_text = ocr_text.clone();
-            let passes_filter = !active.errors_only || watcher::looks_like_error(&ocr_text);
-            if passes_filter && ocr_text != active.last_diagnosed_ocr {
+            let passes_filter = !active.errors_only
+                || watcher::looks_like_error(&diff_lines)
+                || watcher::looks_like_error(&ocr_text);
+            let norm_diagnosed = watcher::normalize_ocr_for_diff(&active.last_diagnosed_ocr);
+            if passes_filter && norm_new != norm_diagnosed && !diff_lines.is_empty() {
                 active.last_diagnosed_ocr = ocr_text.clone();
-                true
+                Some(diff_lines)
             } else {
-                false
+                None
             }
         }
     };
 
-    if !should_diagnose {
+    let Some(diff_lines) = diff_opt else {
         return;
-    }
+    };
 
     let request_id = format!(
         "watch-{}",
@@ -680,15 +737,16 @@ async fn run_watch_tick(app: &AppHandle) {
             .map(|d| d.as_millis())
             .unwrap_or(0)
     );
-    let prompt =
-        "Watched region changed. Diagnose any error or issue shown and suggest a concise fix.";
+    let prompt = format!(
+        "Watched region changed. New/changed lines:\n```\n{diff_lines}\n```\n\nDiagnose any error or issue shown and suggest a concise fix."
+    );
 
     let answer_res = if let Some(agent_id) = cfg.model.strip_prefix("agent:") {
         agents::run_agent_stream(
             app,
             &request_id,
             agent_id,
-            prompt,
+            &prompt,
             &ocr_text,
             Some(&png),
             cfg.agent_model.as_deref(),
@@ -716,7 +774,7 @@ async fn run_watch_tick(app: &AppHandle) {
     };
 
     let session_id = format!("w-{}", request_id);
-    let snippet: String = ocr_text
+    let snippet: String = diff_lines
         .lines()
         .next()
         .unwrap_or("Watched alert")
@@ -730,7 +788,7 @@ async fn run_watch_tick(app: &AppHandle) {
         .create_session(&session_id, &title, &cfg.model, &ocr_text, thumb.as_deref())
         .is_ok()
     {
-        let _ = storage.append_message(&session_id, "user", prompt);
+        let _ = storage.append_message(&session_id, "user", &prompt);
         let _ = storage.append_message(&session_id, "assistant", &answer);
         let _ = app.emit("niolens://sessions-updated", ());
         let _ = app.emit(
@@ -845,6 +903,8 @@ pub fn run() {
             niolens_status,
             list_agents,
             list_agy_models,
+            get_capture_diagnostics,
+            open_privacy_settings,
             start_capture,
             open_image_in_overlay,
             load_image_bytes_in_overlay,
@@ -860,6 +920,8 @@ pub fn run() {
             delete_session,
             clear_sessions,
             continue_in_chat,
+            pin_card,
+            close_pin_card,
             send_chat_message,
             get_settings,
             update_settings,

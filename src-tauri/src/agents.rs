@@ -173,7 +173,9 @@ pub fn resolve_agent_args(
     agent_id: &str,
     full_prompt: &str,
     model_override: Option<&str>,
+    image_path: Option<&Path>,
 ) -> Result<(&'static str, Vec<String>), String> {
+    let img_str = image_path.map(|p| p.to_string_lossy().into_owned());
     match agent_id {
         "nio" => Ok(("nio", vec!["-p".into(), full_prompt.into()])),
         "agy" => {
@@ -187,9 +189,33 @@ pub fn resolve_agent_args(
             Ok(("agy", args))
         }
         "claude" => Ok(("claude", vec!["-p".into(), full_prompt.into()])),
-        "codex" => Ok(("codex", vec!["exec".into(), full_prompt.into()])),
-        "opencode" => Ok(("opencode", vec!["run".into(), full_prompt.into()])),
-        "kilo" => Ok(("kilo", vec!["run".into(), full_prompt.into()])),
+        "codex" => {
+            let mut args = vec!["exec".into()];
+            if let Some(path) = img_str {
+                args.push("-i".into());
+                args.push(path);
+            }
+            args.push(full_prompt.into());
+            Ok(("codex", args))
+        }
+        "opencode" => {
+            let mut args = vec!["run".into()];
+            if let Some(path) = img_str {
+                args.push("-f".into());
+                args.push(path);
+            }
+            args.push(full_prompt.into());
+            Ok(("opencode", args))
+        }
+        "kilo" => {
+            let mut args = vec!["run".into()];
+            if let Some(path) = img_str {
+                args.push("-f".into());
+                args.push(path);
+            }
+            args.push(full_prompt.into());
+            Ok(("kilo", args))
+        }
         "gemini" => Ok(("gemini", vec!["-p".into(), full_prompt.into()])),
         other => Err(format!("Unsupported agent: {other}")),
     }
@@ -223,7 +249,8 @@ pub async fn run_agent_stream(
     }
 
     let full_prompt = build_agent_prompt(prompt, ocr_text, temp_path.as_deref());
-    let (cmd, args) = resolve_agent_args(agent_id, &full_prompt, model_override)?;
+    let (cmd, args) =
+        resolve_agent_args(agent_id, &full_prompt, model_override, temp_path.as_deref())?;
 
     let mut child = Command::new(cmd)
         .args(&args)
@@ -305,23 +332,37 @@ mod tests {
 
     #[test]
     fn resolves_agent_cli_args() {
-        let (cmd, args) = resolve_agent_args("claude", "hello", None).expect("claude args");
+        let img = Path::new("/tmp/cap.png");
+        let (cmd, args) =
+            resolve_agent_args("claude", "hello", None, Some(img)).expect("claude args");
         assert_eq!(cmd, "claude");
         assert_eq!(args, vec!["-p", "hello"]);
 
         let (cmd_agy, args_agy) =
-            resolve_agent_args("agy", "hello", Some("gemini-4-neon-medium")).expect("agy args");
+            resolve_agent_args("agy", "hello", Some("gemini-4-neon-medium"), Some(img))
+                .expect("agy args");
         assert_eq!(cmd_agy, "agy");
         assert_eq!(
             args_agy,
             vec!["--model", "gemini-4-neon-medium", "-p", "hello"]
         );
 
-        let (cmd2, args2) = resolve_agent_args("codex", "hello", None).expect("codex args");
+        let (cmd2, args2) =
+            resolve_agent_args("codex", "hello", None, Some(img)).expect("codex args");
         assert_eq!(cmd2, "codex");
-        assert_eq!(args2, vec!["exec", "hello"]);
+        assert_eq!(args2, vec!["exec", "-i", "/tmp/cap.png", "hello"]);
 
-        assert!(resolve_agent_args("unknown", "hello", None).is_err());
+        let (cmd3, args3) =
+            resolve_agent_args("opencode", "hello", None, Some(img)).expect("opencode args");
+        assert_eq!(cmd3, "opencode");
+        assert_eq!(args3, vec!["run", "-f", "/tmp/cap.png", "hello"]);
+
+        let (cmd4, args4) =
+            resolve_agent_args("kilo", "hello", None, None).expect("kilo args without image");
+        assert_eq!(cmd4, "kilo");
+        assert_eq!(args4, vec!["run", "hello"]);
+
+        assert!(resolve_agent_args("unknown", "hello", None, None).is_err());
     }
 
     #[test]

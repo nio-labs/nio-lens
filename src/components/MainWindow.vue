@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
+  BookmarkIcon,
   CameraIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
@@ -15,6 +16,7 @@ import {
   MicrophoneIcon,
   PaperAirplaneIcon,
   PhotoIcon,
+  PlusIcon,
   TrashIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
@@ -28,11 +30,17 @@ interface CacheStats {
   minkReady: boolean;
 }
 
+interface OverlayPreset {
+  label: string;
+  prompt: string;
+}
+
 interface LensSettings {
   hotkey: string;
   defaultModel: string;
   agyModel: string | null;
   idleUnloadMinutes: number;
+  presets: OverlayPreset[];
 }
 
 interface AgyModelOption {
@@ -45,6 +53,14 @@ interface AgentInfo {
   label: string;
   command: string;
   installed: boolean;
+}
+
+interface CaptureDiagnostics {
+  os: string;
+  displayServer: string;
+  monitorCount: number;
+  captureReady: boolean;
+  note: string | null;
 }
 
 interface AppStatus {
@@ -101,6 +117,7 @@ const HOTKEY_PRESETS = [
 
 const activeTab = ref<"chat" | "settings">("chat");
 const status = ref<AppStatus | null>(null);
+const captureDiag = ref<CaptureDiagnostics | null>(null);
 const sessions = ref<SessionSummary[]>([]);
 const activeSessionId = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
@@ -152,6 +169,12 @@ const settingsForm = ref<LensSettings>({
   defaultModel: "mink-s",
   agyModel: null,
   idleUnloadMinutes: 5,
+  presets: [
+    { label: "Explain", prompt: "Explain clearly what is shown in this capture." },
+    { label: "Fix Error", prompt: "Diagnose the error shown and give a concise fix." },
+    { label: "Translate", prompt: "Translate the text in this capture to English cleanly." },
+    { label: "Extract Table", prompt: "Extract any structured data or table as clean Markdown." },
+  ],
 });
 const notice = ref<string | null>(null);
 
@@ -186,12 +209,14 @@ const downloadPercent = computed(() => {
 });
 
 async function refreshAll() {
-  const [st, list, ws] = await Promise.all([
+  const [st, list, ws, diag] = await Promise.all([
     invoke<AppStatus>("niolens_status"),
     invoke<SessionSummary[]>("list_sessions"),
     invoke<WatchStatus>("get_watch_status"),
+    invoke<CaptureDiagnostics>("get_capture_diagnostics"),
   ]);
   status.value = st;
+  captureDiag.value = diag;
   watchStatus.value = ws;
   settingsForm.value = { ...st.settings };
   if (st.settings.agyModel) {
@@ -361,11 +386,25 @@ async function handleToggleWatchErrorsOnly() {
   });
 }
 
+async function handleOpenPrivacySettings() {
+  try {
+    await invoke("open_privacy_settings");
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
 async function handleSaveSettings() {
   notice.value = null;
   try {
+    const cleaned = {
+      ...settingsForm.value,
+      presets: settingsForm.value.presets.filter(
+        (p) => p.label.trim().length > 0 && p.prompt.trim().length > 0
+      ),
+    };
     const saved = await invoke<LensSettings>("update_settings", {
-      settings: settingsForm.value,
+      settings: cleaned,
     });
     settingsForm.value = saved;
     await refreshAll();
@@ -373,6 +412,23 @@ async function handleSaveSettings() {
   } catch (err) {
     notice.value = err instanceof Error ? err.message : String(err);
   }
+}
+
+function addPreset() {
+  settingsForm.value.presets.push({ label: "New Preset", prompt: "" });
+}
+
+function removePreset(index: number) {
+  settingsForm.value.presets.splice(index, 1);
+}
+
+async function handlePinMessage(content: string) {
+  if (!content) return;
+  await invoke("pin_card", {
+    title: activeSession.value?.title || "Pinned Note",
+    content,
+    model: activeSession.value?.model || settingsForm.value.defaultModel,
+  });
 }
 
 function matchesConfiguredHotkey(e: KeyboardEvent, hotkey: string): boolean {
@@ -661,9 +717,20 @@ onUnmounted(() => {
               class="rounded-lg p-3 text-xs"
               :class="msg.role === 'user' ? 'ml-12 bg-secondary text-foreground' : 'mr-8 border bg-card'"
             >
-              <p class="text-[10px] font-medium uppercase text-muted-foreground mb-1">
-                {{ msg.role }}
-              </p>
+              <div class="flex items-center justify-between mb-1">
+                <p class="text-[10px] font-medium uppercase text-muted-foreground">
+                  {{ msg.role }}
+                </p>
+                <button
+                  v-if="msg.role === 'assistant'"
+                  type="button"
+                  title="Pin floating card"
+                  @click="handlePinMessage(msg.content)"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  <BookmarkIcon class="h-3 w-3" /> Pin
+                </button>
+              </div>
               <MarkdownMessage :content="msg.content" />
             </div>
 
@@ -841,6 +908,47 @@ onUnmounted(() => {
             />
           </div>
 
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-medium">Overlay Quick Presets</label>
+              <button
+                type="button"
+                @click="addPreset"
+                class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] hover:bg-secondary"
+              >
+                <PlusIcon class="h-3 w-3" /> Add
+              </button>
+            </div>
+            <div class="space-y-2">
+              <div
+                v-for="(preset, idx) in settingsForm.presets"
+                :key="idx"
+                class="flex items-center gap-2"
+              >
+                <input
+                  v-model="preset.label"
+                  type="text"
+                  placeholder="Label"
+                  class="w-28 shrink-0 rounded-md border bg-background px-2 py-1.5 text-xs"
+                />
+                <input
+                  v-model="preset.prompt"
+                  type="text"
+                  placeholder="Prompt sent on click"
+                  class="flex-1 rounded-md border bg-background px-2 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  title="Remove preset"
+                  @click="removePreset(idx)"
+                  class="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-destructive"
+                >
+                  <TrashIcon class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
             @click="handleSaveSettings"
@@ -919,6 +1027,31 @@ onUnmounted(() => {
               </span>
             </div>
           </div>
+        </div>
+
+        <div v-if="captureDiag" class="rounded-lg border bg-card p-4 space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">Capture &amp; Permissions</span>
+            <span :class="captureDiag.captureReady ? 'text-primary' : 'text-amber-400'">
+              {{ captureDiag.captureReady ? "Ready" : "Attention needed" }}
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+            <span>OS: {{ captureDiag.os }}</span>
+            <span>Display: {{ captureDiag.displayServer }}</span>
+            <span>Monitors: {{ captureDiag.monitorCount }}</span>
+          </div>
+          <p v-if="captureDiag.note" class="text-[11px] text-amber-300">
+            {{ captureDiag.note }}
+          </p>
+          <button
+            v-if="captureDiag.note && (captureDiag.os === 'macos' || captureDiag.os === 'windows')"
+            type="button"
+            @click="handleOpenPrivacySettings"
+            class="rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80"
+          >
+            Open Privacy Settings
+          </button>
         </div>
       </div>
 

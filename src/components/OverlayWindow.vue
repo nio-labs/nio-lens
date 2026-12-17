@@ -49,6 +49,11 @@ interface AgyModelOption {
   label: string;
 }
 
+interface OverlayPreset {
+  label: string;
+  prompt: string;
+}
+
 interface Box {
   x: number;
   y: number;
@@ -56,7 +61,13 @@ interface Box {
   height: number;
 }
 
-const QUICK_PRESETS = ["Explain this", "Fix this error", "Summarize", "Translate to English"];
+const DEFAULT_PRESETS: OverlayPreset[] = [
+  { label: "Explain", prompt: "Explain clearly what is shown in this capture." },
+  { label: "Fix Error", prompt: "Diagnose the error shown and give a concise fix." },
+  { label: "Translate", prompt: "Translate the text in this capture to English cleanly." },
+  { label: "Extract Table", prompt: "Extract any structured data or table as clean Markdown." },
+];
+const presets = ref<OverlayPreset[]>(DEFAULT_PRESETS);
 
 const frame = ref<FreezeFramePayload | null>(null);
 const dragging = ref(false);
@@ -71,7 +82,6 @@ const agyModels = ref<AgyModelOption[]>([]);
 const installedAgents = ref<AgentInfo[]>([]);
 const asking = ref(false);
 const answer = ref("");
-const pinnedAnswer = ref<string | null>(null);
 const sessionId = ref<string | null>(null);
 const statusNote = ref<string | null>(null);
 const needsOcrInstall = ref(false);
@@ -287,6 +297,16 @@ async function handleContinueInChat() {
   await invoke("continue_in_chat", { sessionId: sid });
 }
 
+async function handlePinAnswer() {
+  if (!answer.value) return;
+  await invoke("pin_card", {
+    title: prompt.value.trim().slice(0, 40) || "Capture Note",
+    content: answer.value,
+    model: model.value,
+  });
+  await cancelOverlay();
+}
+
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     void cancelOverlay();
@@ -331,7 +351,7 @@ onMounted(async () => {
   try {
     const [list, settings] = await Promise.all([
       invoke<AgentInfo[]>("list_agents"),
-      invoke<{ defaultModel: string; agyModel?: string | null }>("get_settings"),
+      invoke<{ defaultModel: string; agyModel?: string | null; presets?: OverlayPreset[] }>("get_settings"),
     ]);
     installedAgents.value = list.filter((a) => a.installed);
     if (settings.defaultModel) {
@@ -340,17 +360,26 @@ onMounted(async () => {
     if (settings.agyModel) {
       agyModel.value = settings.agyModel;
     }
+    if (settings.presets?.length) {
+      presets.value = settings.presets;
+    }
     if (installedAgents.value.some((a) => a.id === "agy")) {
       agyModels.value = await invoke<AgyModelOption[]>("list_agy_models");
     }
   } catch {
     installedAgents.value = [];
   }
-  unlistenSettings = await listen<{ defaultModel: string }>("niolens://settings-updated", (e) => {
-    if (e.payload.defaultModel) {
-      model.value = e.payload.defaultModel;
+  unlistenSettings = await listen<{ defaultModel: string; presets?: OverlayPreset[] }>(
+    "niolens://settings-updated",
+    (e) => {
+      if (e.payload.defaultModel) {
+        model.value = e.payload.defaultModel;
+      }
+      if (e.payload.presets?.length) {
+        presets.value = e.payload.presets;
+      }
     }
-  });
+  );
   unlistenFrame = await listen<FreezeFramePayload>("niolens://freeze-frame", (e) => {
     resetSelection();
     frame.value = e.payload;
@@ -420,24 +449,6 @@ onUnmounted(() => {
     </div>
 
     <div
-      v-if="pinnedAnswer"
-      data-toolbar
-      class="fixed bottom-4 right-4 z-50 w-96 max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2 cursor-default"
-    >
-      <div class="flex items-center justify-between text-[11px] text-muted-foreground">
-        <span class="inline-flex items-center gap-1 text-primary font-medium">
-          <BookmarkIcon class="h-3 w-3" /> Pinned Answer
-        </span>
-        <button type="button" @click="pinnedAnswer = null" class="hover:text-foreground">
-          <XMarkIcon class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <div class="max-h-56 overflow-y-auto">
-        <MarkdownMessage :content="pinnedAnswer" />
-      </div>
-    </div>
-
-    <div
       v-if="hasSelection && !dragging"
       data-toolbar
       class="fixed z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-lg border bg-card/95 p-3 shadow-2xl backdrop-blur space-y-2.5 cursor-default"
@@ -446,13 +457,14 @@ onUnmounted(() => {
       <div class="flex items-center justify-between gap-2">
         <div class="flex flex-wrap gap-1.5">
           <button
-            v-for="preset in QUICK_PRESETS"
-            :key="preset"
+            v-for="preset in presets"
+            :key="preset.label"
             type="button"
-            @click="handleAsk(preset)"
+            :title="preset.prompt"
+            @click="handleAsk(preset.prompt)"
             class="rounded-md bg-secondary px-2 py-1 text-[11px] font-medium hover:bg-secondary/80"
           >
-            {{ preset }}
+            {{ preset.label }}
           </button>
         </div>
         <button
@@ -609,7 +621,7 @@ onUnmounted(() => {
         <div class="flex justify-end gap-1.5 pt-1">
           <button
             type="button"
-            @click="pinnedAnswer = answer"
+            @click="handlePinAnswer"
             class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-[11px] hover:bg-secondary/80"
           >
             <BookmarkIcon class="h-3 w-3" /> Pin
