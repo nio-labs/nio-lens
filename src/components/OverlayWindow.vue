@@ -320,17 +320,17 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <form class="flex gap-1.5" @submit.prevent="handleAsk()">
+      <form class="flex items-center gap-1.5" @submit.prevent="handleAsk()">
         <input
           v-model="prompt"
           type="text"
           :placeholder="model === 'mink' ? 'Ask Mink (Web Scout)...' : 'Ask Mink S about this selection...'"
-          class="flex-1 rounded-md border bg-background px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+          class="h-8 flex-1 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
         />
         <button
           type="submit"
           :disabled="asking"
-          class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+          class="h-8 inline-flex items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
         >
           <ArrowPathIcon v-if="asking" class="h-3.5 w-3.5 animate-spin" />
           <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />

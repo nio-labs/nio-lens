@@ -378,7 +378,7 @@ onUnmounted(() => {
           <form class="p-3 border-t flex items-center gap-2" @submit.prevent="handleSendFollowUp">
             <select
               v-model="chatModel"
-              class="rounded-md border bg-background text-foreground px-2.5 py-2 text-xs"
+              class="h-9 rounded-md border bg-background text-foreground px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             >
               <option value="mink-s" class="bg-background text-foreground">Mink S</option>
               <option value="mink" class="bg-background text-foreground">Mink Web</option>
@@ -395,12 +395,12 @@ onUnmounted(() => {
               v-model="followUpPrompt"
               type="text"
               placeholder="Ask a follow-up..."
-              class="flex-1 rounded-md border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+              class="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <button
               type="submit"
               :disabled="sending"
-              class="inline-flex items-center gap-1 rounded-md bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              class="h-9 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
             >
               <ArrowPathIcon v-if="sending" class="h-3.5 w-3.5 animate-spin" />
               <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
