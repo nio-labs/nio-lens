@@ -41,7 +41,7 @@ pub fn capture_primary_monitor() -> Result<RgbaImage, String> {
             Ok(img) => return Ok(img),
             Err(err) => {
                 #[cfg(target_os = "linux")]
-                if let Ok(fallback) = linux_cli_capture_fallback() {
+                if let Ok(fallback) = linux_x11_or_cli_fallback() {
                     return Ok(fallback);
                 }
                 return Err(format!("Screen capture failed: {err}"));
@@ -50,15 +50,19 @@ pub fn capture_primary_monitor() -> Result<RgbaImage, String> {
     }
 
     #[cfg(target_os = "linux")]
-    if let Ok(fallback) = linux_cli_capture_fallback() {
+    if let Ok(fallback) = linux_x11_or_cli_fallback() {
         return Ok(fallback);
     }
 
-    Err("No monitor found for capture (on WSL2/Wayland without D-Bus, try launching with `dbus-run-session npm run tauri dev`)".to_string())
+    Err("No monitor found for capture".to_string())
 }
 
 #[cfg(target_os = "linux")]
-fn linux_cli_capture_fallback() -> Result<RgbaImage, String> {
+fn linux_x11_or_cli_fallback() -> Result<RgbaImage, String> {
+    if let Ok(img) = linux_x11_root_capture() {
+        return Ok(img);
+    }
+
     let tmp = std::env::temp_dir().join("niolens-fallback-cap.png");
     let candidates: &[(&str, &[&str])] = &[
         ("grim", &[]),
@@ -80,7 +84,42 @@ fn linux_cli_capture_fallback() -> Result<RgbaImage, String> {
         }
     }
     let _ = std::fs::remove_file(&tmp);
-    Err("CLI capture fallback unavailable".to_string())
+    Err("X11 and CLI capture fallback unavailable".to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_x11_root_capture() -> Result<RgbaImage, String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, ImageFormat};
+
+    let (conn, screen_num) =
+        x11rb::connect(None).map_err(|e| format!("X11 connect failed: {e}"))?;
+    let screen = &conn.setup().roots[screen_num];
+    let width = screen.width_in_pixels;
+    let height = screen.height_in_pixels;
+
+    let reply = conn
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            screen.root,
+            0,
+            0,
+            width,
+            height,
+            u32::MAX,
+        )
+        .map_err(|e| format!("X11 get_image failed: {e}"))?
+        .reply()
+        .map_err(|e| format!("X11 get_image reply failed: {e}"))?;
+
+    let mut rgba = reply.data;
+    for px in rgba.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+        px[3] = 255;
+    }
+
+    RgbaImage::from_raw(u32::from(width), u32::from(height), rgba)
+        .ok_or_else(|| "Invalid X11 image buffer size".to_string())
 }
 
 /// Encodes an RGBA image to PNG bytes.
