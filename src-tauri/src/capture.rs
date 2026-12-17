@@ -301,7 +301,7 @@ pub fn open_privacy_settings() -> Result<(), String> {
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
             .spawn()
             .map_err(|e| format!("Failed to open System Settings: {e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(target_os = "windows")]
     {
@@ -309,7 +309,7 @@ pub fn open_privacy_settings() -> Result<(), String> {
             .args(["/C", "start", "ms-settings:privacy"])
             .spawn()
             .map_err(|e| format!("Failed to open Windows Privacy Settings: {e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     {
