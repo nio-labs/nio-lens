@@ -1,8 +1,5 @@
 <svg width="2042" height="2042" viewBox="0 0 2042 2042" fill="none" xmlns="http://www.w3.org/2000/svg">
   <rect width="2042" height="2042" rx="300" fill="#008080"/>
-  <!-- Minimal Lens Ring + Handle -->
-  <circle cx="920" cy="920" r="340" stroke="white" stroke-width="150"/>
-  <path d="M1175 1175L1470 1470" stroke="white" stroke-width="150" stroke-linecap="round"/>
-  <!-- Signature Nio Focus Dot -->
-  <circle cx="920" cy="920" r="105" fill="white"/>
+  <circle cx="1021" cy="1021" r="420" stroke="white" stroke-width="150"/>
+  <circle cx="1021" cy="1021" r="140" fill="white"/>
 </svg>
