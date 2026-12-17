@@ -1,8 +1,28 @@
 {
   "name": "@nio-labs/nio-lens",
-  "version": "0.3.5",
-  "description": "NioLens — Lightweight desktop screen-to-AI overlay powered by Mink S, Mink & CLI Agent Bridges",
+  "version": "0.3.6",
+  "description": "NioLens — Open-source desktop screen-to-AI overlay with Watch Mode, local OCR, Mink S/Mink, and CLI Agent Bridges",
   "license": "MIT",
+  "author": "Nio Labs",
+  "homepage": "https://nio-labs.github.io/nio-lens/",
+  "bugs": {
+    "url": "https://github.com/nio-labs/nio-lens/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nio-labs/nio-lens.git"
+  },
+  "keywords": [
+    "nio-lens",
+    "niolens",
+    "nio-labs",
+    "screen-capture",
+    "ocr",
+    "local-llm",
+    "ai-agent",
+    "tauri",
+    "watch-mode"
+  ],
   "type": "module",
   "bin": {
     "nio-lens": "bin/nio-lens.js",
@@ -10,7 +30,8 @@
   },
   "files": [
     "bin",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"

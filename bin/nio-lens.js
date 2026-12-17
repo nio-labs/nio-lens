@@ -7,6 +7,8 @@ import { get } from "node:https";
 
 const REPO = "nio-labs/nio-lens";
 const CACHE_DIR = join(homedir(), ".nioxs", "bin");
+const FORCE_UPDATE = process.argv.includes("--update");
+const PASS_ARGS = process.argv.slice(2).filter((a) => a !== "--update");
 
 function download(url, dest) {
   return new Promise((resolve, reject) => {
@@ -41,28 +43,63 @@ async function main() {
   const cpu = arch();
   mkdirSync(CACHE_DIR, { recursive: true });
 
-  const ext = os === "win32" ? ".exe" : os === "darwin" ? ".dmg" : ".AppImage";
-  const cached = join(CACHE_DIR, `niolens-${os}-${cpu}${ext}`);
-
-  if (!existsSync(cached)) {
-    console.log(`Fetching NioLens (${os}/${cpu}) from GitHub Releases...`);
-    const assets = await fetchLatestAssets();
-    const match = assets.find((a) => a.name.endsWith(ext));
-    if (!match) {
-      console.error(`No ${ext} release asset found. Install via https://github.com/${REPO}/releases`);
-      process.exit(1);
-    }
-    await download(match.browser_download_url, cached);
-    if (os !== "win32") chmodSync(cached, 0o755);
-  }
-
   if (os === "darwin") {
-    console.log(`Downloaded ${cached}. Open it to drag NioLens.app into Applications.`);
-    spawnSync("open", [cached], { stdio: "inherit" });
+    const installedApp = "/Applications/NioLens.app";
+    if (!FORCE_UPDATE && existsSync(installedApp)) {
+      const res = spawnSync("open", ["-a", "NioLens", ...PASS_ARGS], { stdio: "inherit" });
+      process.exit(res.status ?? 0);
+    }
+    const dmgPath = join(CACHE_DIR, `NioLens-${cpu}.dmg`);
+    if (FORCE_UPDATE || !existsSync(dmgPath)) {
+      console.log(`Fetching NioLens (${os}/${cpu}) from GitHub Releases...`);
+      const assets = await fetchLatestAssets();
+      const match = assets.find((a) => a.name.endsWith(".dmg"));
+      if (!match) {
+        console.error(`No .dmg asset found. Visit https://github.com/${REPO}/releases`);
+        process.exit(1);
+      }
+      await download(match.browser_download_url, dmgPath);
+    }
+    console.log(`Opening ${dmgPath} — drag NioLens.app into Applications.`);
+    spawnSync("open", [dmgPath], { stdio: "inherit" });
     return;
   }
 
-  const res = spawnSync(cached, process.argv.slice(2), { stdio: "inherit" });
+  if (os === "win32") {
+    const installedExe = join(process.env.LOCALAPPDATA || "", "NioLens", "nio-lens.exe");
+    if (!FORCE_UPDATE && existsSync(installedExe)) {
+      const res = spawnSync(installedExe, PASS_ARGS, { stdio: "inherit" });
+      process.exit(res.status ?? 0);
+    }
+    const setupPath = join(CACHE_DIR, `NioLens-${cpu}-setup.exe`);
+    if (FORCE_UPDATE || !existsSync(setupPath)) {
+      console.log(`Fetching NioLens installer (${os}/${cpu}) from GitHub Releases...`);
+      const assets = await fetchLatestAssets();
+      const match = assets.find((a) => a.name.endsWith("-setup.exe") || a.name.endsWith(".exe"));
+      if (!match) {
+        console.error(`No Windows installer found. Visit https://github.com/${REPO}/releases`);
+        process.exit(1);
+      }
+      await download(match.browser_download_url, setupPath);
+    }
+    const res = spawnSync(setupPath, PASS_ARGS, { stdio: "inherit" });
+    process.exit(res.status ?? 0);
+  }
+
+  const cached = join(CACHE_DIR, `niolens-${os}-${cpu}.AppImage`);
+  if (FORCE_UPDATE || !existsSync(cached)) {
+    console.log(`Fetching NioLens (${os}/${cpu}) from GitHub Releases...`);
+    const assets = await fetchLatestAssets();
+    const match = assets.find((a) => a.name.endsWith(".AppImage"));
+    if (!match) {
+      console.error(`No .AppImage release asset found. Visit https://github.com/${REPO}/releases`);
+      process.exit(1);
+    }
+    await download(match.browser_download_url, cached);
+    chmodSync(cached, 0o755);
+  }
+
+  const res = spawnSync(cached, PASS_ARGS, { stdio: "inherit" });
   process.exit(res.status ?? 0);
 }
 
