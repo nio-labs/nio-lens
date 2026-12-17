@@ -2,9 +2,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// In-memory freeze-frame captured right before showing the selection overlay.
 #[derive(Default)]
@@ -208,27 +206,6 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     clipboard
         .set_text(text.to_string())
         .map_err(|e| format!("Failed to copy text: {e}"))
-}
-
-/// Saves a cropped PNG under `~/Pictures/NioLens/niolens-<unix_ms>.png`.
-pub fn save_image_to_pictures(img: &RgbaImage) -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    let dir = home.join("Pictures").join("NioLens");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
-
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let path = dir.join(format!("niolens-{ms}.png"));
-    let png = encode_png(img)?;
-    std::fs::write(&path, png).map_err(|e| format!("Failed to save {}: {e}", path.display()))?;
-    Ok(path)
 }
 
 #[cfg(test)]

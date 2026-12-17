@@ -8,7 +8,7 @@ use agents::{AgentInfo, AgyModelOption};
 use capture::{
     CropRect, FreezeFramePayload, FreezeFrameState, capture_primary_monitor,
     copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png, sample_test_frame,
-    save_image_to_pictures, to_data_url,
+    to_data_url,
 };
 use nioxs::{CacheStats, OutgoingMessage};
 use serde::Serialize;
@@ -155,13 +155,44 @@ fn copy_selection_image(state: State<'_, FreezeFrameState>, rect: CropRect) -> R
 }
 
 #[tauri::command]
-fn save_selection_image(
+async fn save_selection_image(
+    app: AppHandle,
     state: State<'_, FreezeFrameState>,
     rect: CropRect,
-) -> Result<String, String> {
-    let cropped = get_cropped_frame(&state, rect)?;
-    let path = save_image_to_pictures(&cropped)?;
-    Ok(path.to_string_lossy().into_owned())
+) -> Result<Option<String>, String> {
+    let png = {
+        let cropped = get_cropped_frame(&state, rect)?;
+        encode_png(&cropped)?
+    };
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let default_name = format!("niolens-{ms}.png");
+
+    let picked = tokio::task::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog()
+            .file()
+            .set_file_name(&default_name)
+            .add_filter("PNG Image", &["png"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Save dialog failed: {e}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+
+    let path = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid save path: {e}"))?;
+    tokio::fs::write(&path, png)
+        .await
+        .map_err(|e| format!("Failed to save {}: {e}", path.display()))?;
+
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -426,6 +457,7 @@ pub fn run() {
         .manage(ActiveHotkeyState {
             shortcut: Mutex::new(initial_shortcut),
         })
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, triggered, event| {

@@ -186,8 +186,8 @@ async function handleSaveImage() {
   const rect = toPhysicalCropRect();
   if (!rect) return;
   try {
-    const saved = await invoke<string>("save_selection_image", { rect });
-    statusNote.value = `Saved to ${saved}`;
+    const saved = await invoke<string | null>("save_selection_image", { rect });
+    statusNote.value = saved ? `Saved to ${saved}` : "Save cancelled";
   } catch (err) {
     statusNote.value = err instanceof Error ? err.message : String(err);
   }
