@@ -447,6 +447,14 @@ fn list_sessions(storage: State<'_, StorageState>) -> Result<Vec<SessionSummary>
 }
 
 #[tauri::command]
+fn search_sessions(
+    storage: State<'_, StorageState>,
+    query: String,
+) -> Result<Vec<SessionSummary>, String> {
+    storage.search_sessions(&query, 50)
+}
+
+#[tauri::command]
 fn get_session_messages(
     storage: State<'_, StorageState>,
     session_id: String,
@@ -987,6 +995,7 @@ pub fn run() {
             download_model,
             ask_selection,
             list_sessions,
+            search_sessions,
             get_session_messages,
             delete_session,
             clear_sessions,

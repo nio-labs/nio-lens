@@ -13,11 +13,13 @@ import {
   ChevronDoubleRightIcon,
   Cog6ToothIcon,
   EyeIcon,
+  MagnifyingGlassIcon,
   MicrophoneIcon,
   PaperAirplaneIcon,
   PhotoIcon,
   PlusIcon,
   TrashIcon,
+  XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
 import MarkdownMessage from "./MarkdownMessage.vue";
@@ -85,6 +87,7 @@ interface SessionSummary {
   ocrText: string;
   imageDataUrl: string | null;
   createdAt: number;
+  matchSnippet?: string;
 }
 
 interface ChatMessage {
@@ -131,6 +134,8 @@ const updateInfo = ref<UpdateInfo | null>(null);
 const sessions = ref<SessionSummary[]>([]);
 const activeSessionId = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
+const sidebarSearch = ref("");
+const messageSearch = ref("");
 
 const followUpPrompt = ref("");
 const chatScrollRef = ref<HTMLElement | null>(null);
@@ -209,6 +214,26 @@ const activeSession = computed(
   () => sessions.value.find((s) => s.id === activeSessionId.value) ?? null
 );
 
+const filteredMessages = computed(() => {
+  const q = messageSearch.value.trim().toLowerCase();
+  if (!q) return messages.value;
+  return messages.value.filter((m) => m.content.toLowerCase().includes(q));
+});
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(sidebarSearch, (val) => {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    try {
+      sessions.value = await invoke<SessionSummary[]>("search_sessions", {
+        query: val,
+      });
+    } catch {
+      // ignore transient search errors
+    }
+  }, 120);
+});
+
 const cacheMb = computed(() =>
   status.value ? (status.value.cache.totalBytes / (1024 * 1024)).toFixed(1) : "0.0"
 );
@@ -222,9 +247,12 @@ const downloadPercent = computed(() => {
 });
 
 async function refreshAll() {
+  const q = sidebarSearch.value.trim();
   const [st, list, ws, diag] = await Promise.all([
     invoke<AppStatus>("niolens_status"),
-    invoke<SessionSummary[]>("list_sessions"),
+    q
+      ? invoke<SessionSummary[]>("search_sessions", { query: q })
+      : invoke<SessionSummary[]>("list_sessions"),
     invoke<WatchStatus>("get_watch_status"),
     invoke<CaptureDiagnostics>("get_capture_diagnostics"),
   ]);
@@ -609,12 +637,30 @@ onUnmounted(() => {
       </div>
 
       <div v-if="!isSidebarCollapsed" class="flex-1 overflow-y-auto p-2 space-y-1 w-full">
+        <div class="relative mb-1.5">
+          <MagnifyingGlassIcon class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            v-model="sidebarSearch"
+            type="text"
+            placeholder="Search chats & messages..."
+            class="w-full rounded-md border bg-background pl-7 pr-6 py-1 text-[11px] placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+          <button
+            v-if="sidebarSearch"
+            type="button"
+            title="Clear search"
+            @click="sidebarSearch = ''"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <XMarkIcon class="h-3 w-3" />
+          </button>
+        </div>
         <div class="flex items-center justify-between px-2 py-1">
           <p class="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            Capture History
+            {{ sidebarSearch.trim() ? `Matches (${sessions.length})` : "Capture History" }}
           </p>
           <button
-            v-if="sessions.length > 0"
+            v-if="sessions.length > 0 && !sidebarSearch.trim()"
             type="button"
             @click="handleClearAllSessions"
             @blur="confirmClearAll = false"
@@ -625,7 +671,11 @@ onUnmounted(() => {
           </button>
         </div>
         <p v-if="sessions.length === 0" class="px-2 py-3 text-xs text-muted-foreground">
-          No captures yet. Press {{ status?.settings.hotkey ?? "Ctrl+Shift+L" }} to start.
+          {{
+            sidebarSearch.trim()
+              ? "No matching chats or messages."
+              : `No captures yet. Press ${status?.settings.hotkey ?? "Ctrl+Shift+L"} to start.`
+          }}
         </p>
         <div
           v-for="s in sessions"
@@ -636,6 +686,9 @@ onUnmounted(() => {
         >
           <div class="min-w-0 flex-1">
             <p class="truncate font-medium text-foreground">{{ s.title || "Untitled capture" }}</p>
+            <p v-if="s.matchSnippet" class="truncate text-[10px] text-primary/90 italic">
+              {{ s.matchSnippet }}
+            </p>
             <p class="text-[10px] text-muted-foreground">{{ s.model }}</p>
           </div>
           <button
@@ -723,6 +776,24 @@ onUnmounted(() => {
                 OCR: {{ activeSession.ocrText }}
               </p>
             </div>
+            <div class="relative w-44 shrink-0">
+              <MagnifyingGlassIcon class="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+              <input
+                v-model="messageSearch"
+                type="text"
+                placeholder="Filter messages..."
+                class="w-full rounded-md border bg-background pl-6 pr-6 py-1 text-[11px] placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              <button
+                v-if="messageSearch"
+                type="button"
+                title="Clear filter"
+                @click="messageSearch = ''"
+                class="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <XMarkIcon class="h-3 w-3" />
+              </button>
+            </div>
             <button
               type="button"
               @click="handleDeleteSession(activeSession.id)"
@@ -740,11 +811,20 @@ onUnmounted(() => {
           </div>
 
           <div ref="chatScrollRef" class="flex-1 overflow-y-auto p-4 space-y-3">
+            <p
+              v-if="messageSearch.trim() && filteredMessages.length === 0"
+              class="text-xs text-muted-foreground"
+            >
+              No messages in this chat match "{{ messageSearch.trim() }}".
+            </p>
             <div
-              v-for="msg in messages"
+              v-for="msg in filteredMessages"
               :key="msg.id"
               class="rounded-lg p-3 text-xs"
-              :class="msg.role === 'user' ? 'ml-12 bg-secondary text-foreground' : 'mr-8 border bg-card'"
+              :class="[
+                msg.role === 'user' ? 'ml-12 bg-secondary text-foreground' : 'mr-8 border bg-card',
+                messageSearch.trim() ? 'ring-1 ring-primary/40' : '',
+              ]"
             >
               <div class="flex items-center justify-between mb-1">
                 <p class="text-[10px] font-medium uppercase text-muted-foreground">

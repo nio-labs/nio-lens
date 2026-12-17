@@ -17,6 +17,8 @@ pub struct SessionSummary {
     pub ocr_text: String,
     pub image_data_url: Option<String>,
     pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_snippet: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,6 +90,22 @@ fn now_epoch_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+fn extract_match_snippet(text: &str, query: &str) -> Option<String> {
+    let lower_text = text.to_lowercase();
+    let lower_q = query.to_lowercase();
+    let idx = lower_text.find(&lower_q)?;
+    let start_char = text[..idx].chars().count().saturating_sub(24);
+    let snippet: String = text.chars().skip(start_char).take(76).collect();
+    let compact = snippet.split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.is_empty() {
+        None
+    } else if start_char > 0 {
+        Some(format!("...{compact}"))
+    } else {
+        Some(compact)
+    }
 }
 
 pub fn default_db_path() -> PathBuf {
@@ -208,6 +226,70 @@ impl StorageState {
                     ocr_text: row.get(3)?,
                     image_data_url: row.get(4)?,
                     created_at: row.get(5)?,
+                    match_snippet: None,
+                })
+            })
+            .map_err(|e| format!("Query map error: {e}"))?;
+
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Row decode error: {e}"))
+    }
+
+    /// Searches sessions by title, OCR text, or any message content, returning matched snippets.
+    pub fn search_sessions(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SessionSummary>, String> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return self.list_sessions(limit);
+        }
+        let escaped = trimmed
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT s.id, s.title, s.model, s.ocr_text, s.image_data_url, s.created_at,
+                        (SELECT m.content FROM messages m
+                         WHERE m.session_id = s.id AND m.content LIKE ?1 ESCAPE '\\'
+                         ORDER BY m.id DESC LIMIT 1) AS matched_msg
+                 FROM sessions s
+                 WHERE s.title LIKE ?1 ESCAPE '\\'
+                    OR s.ocr_text LIKE ?1 ESCAPE '\\'
+                    OR EXISTS (
+                        SELECT 1 FROM messages m
+                        WHERE m.session_id = s.id AND m.content LIKE ?1 ESCAPE '\\'
+                    )
+                 ORDER BY s.created_at DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| format!("Query error: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![pattern, limit as i64], |row| {
+                let title: String = row.get(1)?;
+                let ocr_text: String = row.get(3)?;
+                let matched_msg: Option<String> = row.get(6)?;
+                let snippet = matched_msg
+                    .as_deref()
+                    .and_then(|txt| extract_match_snippet(txt, trimmed))
+                    .or_else(|| extract_match_snippet(&ocr_text, trimmed));
+                Ok(SessionSummary {
+                    id: row.get(0)?,
+                    title,
+                    model: row.get(2)?,
+                    ocr_text,
+                    image_data_url: row.get(4)?,
+                    created_at: row.get(5)?,
+                    match_snippet: snippet,
                 })
             })
             .map_err(|e| format!("Query map error: {e}"))?;
@@ -265,6 +347,7 @@ impl StorageState {
                     ocr_text: row.get(3)?,
                     image_data_url: row.get(4)?,
                     created_at: row.get(5)?,
+                    match_snippet: None,
                 })
             })
             .map_err(|e| format!("Query map error: {e}"))?;
@@ -400,6 +483,22 @@ mod tests {
         let msgs = db.get_messages("s1").expect("get messages");
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[1].content, "It panicked.");
+
+        let msg_hits = db.search_sessions("panicked", 10).expect("search messages");
+        assert_eq!(msg_hits.len(), 1);
+        assert_eq!(msg_hits[0].id, "s1");
+        assert!(
+            msg_hits[0]
+                .match_snippet
+                .as_deref()
+                .unwrap_or("")
+                .contains("panicked")
+        );
+
+        let empty_hits = db
+            .search_sessions("nonexistent-xyz", 10)
+            .expect("search empty");
+        assert!(empty_hits.is_empty());
 
         let updated = LensSettings {
             hotkey: "Alt+Shift+Space".to_string(),
