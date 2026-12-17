@@ -63,6 +63,7 @@ const activeRequestId = ref<string | null>(null);
 
 let unlistenFrame: UnlistenFn | null = null;
 let unlistenToken: UnlistenFn | null = null;
+let unlistenSettings: UnlistenFn | null = null;
 
 const hasSelection = computed(() => Boolean(box.value && box.value.width >= 8 && box.value.height >= 8));
 
@@ -217,11 +218,22 @@ function onKeyDown(e: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener("keydown", onKeyDown);
   try {
-    const list = await invoke<AgentInfo[]>("list_agents");
+    const [list, settings] = await Promise.all([
+      invoke<AgentInfo[]>("list_agents"),
+      invoke<{ defaultModel: string }>("get_settings"),
+    ]);
     installedAgents.value = list.filter((a) => a.installed);
+    if (settings.defaultModel) {
+      model.value = settings.defaultModel;
+    }
   } catch {
     installedAgents.value = [];
   }
+  unlistenSettings = await listen<{ defaultModel: string }>("niolens://settings-updated", (e) => {
+    if (e.payload.defaultModel) {
+      model.value = e.payload.defaultModel;
+    }
+  });
   unlistenFrame = await listen<FreezeFramePayload>("niolens://freeze-frame", (e) => {
     resetSelection();
     frame.value = e.payload;
@@ -241,6 +253,7 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onKeyDown);
   unlistenFrame?.();
   unlistenToken?.();
+  unlistenSettings?.();
 });
 </script>
 

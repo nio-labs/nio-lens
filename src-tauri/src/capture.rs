@@ -31,16 +31,56 @@ pub struct FreezeFramePayload {
 
 /// Captures the primary monitor (or first available monitor) as an RGBA image.
 pub fn capture_primary_monitor() -> Result<RgbaImage, String> {
-    let monitors = xcap::Monitor::all().map_err(|e| format!("Failed to list monitors: {e}"))?;
-    let monitor = monitors
-        .iter()
-        .find(|m| m.is_primary().unwrap_or(false))
-        .or_else(|| monitors.first())
-        .ok_or_else(|| "No monitor found for capture".to_string())?;
+    if let Ok(monitors) = xcap::Monitor::all()
+        && let Some(monitor) = monitors
+            .iter()
+            .find(|m| m.is_primary().unwrap_or(false))
+            .or_else(|| monitors.first())
+    {
+        match monitor.capture_image() {
+            Ok(img) => return Ok(img),
+            Err(err) => {
+                #[cfg(target_os = "linux")]
+                if let Ok(fallback) = linux_cli_capture_fallback() {
+                    return Ok(fallback);
+                }
+                return Err(format!("Screen capture failed: {err}"));
+            }
+        }
+    }
 
-    monitor
-        .capture_image()
-        .map_err(|e| format!("Screen capture failed: {e}"))
+    #[cfg(target_os = "linux")]
+    if let Ok(fallback) = linux_cli_capture_fallback() {
+        return Ok(fallback);
+    }
+
+    Err("No monitor found for capture (on WSL2/Wayland without D-Bus, try launching with `dbus-run-session npm run tauri dev`)".to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_cli_capture_fallback() -> Result<RgbaImage, String> {
+    let tmp = std::env::temp_dir().join("niolens-fallback-cap.png");
+    let candidates: &[(&str, &[&str])] = &[
+        ("grim", &[]),
+        ("scrot", &["-o"]),
+        ("import", &["-window", "root"]),
+    ];
+
+    for (cmd, args) in candidates {
+        let mut command = std::process::Command::new(cmd);
+        command.args(*args).arg(&tmp);
+        if let Ok(status) = command.status()
+            && status.success()
+            && let Ok(bytes) = std::fs::read(&tmp)
+        {
+            let _ = std::fs::remove_file(&tmp);
+            if let Ok(dyn_img) = image::load_from_memory(&bytes) {
+                return Ok(dyn_img.to_rgba8());
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    Err("CLI capture fallback unavailable".to_string())
 }
 
 /// Encodes an RGBA image to PNG bytes.

@@ -417,8 +417,11 @@ onUnmounted(() => {
               Press <kbd class="rounded border px-1.5 py-0.5 font-mono">{{ status?.settings.hotkey ?? "Ctrl+Shift+L" }}</kbd>
               or click <b>Capture</b> to select any screen region.
             </p>
+            <p v-if="status" class="text-[11px] text-primary">
+              Active backend: {{ status.settings.defaultModel }}
+            </p>
           </div>
-          <div v-if="status && !status.cache.minkSReady" class="pt-2">
+          <div v-if="status && status.settings.defaultModel === 'mink-s' && !status.cache.minkSReady" class="pt-2">
             <button
               type="button"
               :disabled="downloadingModel !== null"

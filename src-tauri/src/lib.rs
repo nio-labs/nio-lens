@@ -384,6 +384,7 @@ fn update_settings(
     }
 
     storage.save_settings(&settings)?;
+    let _ = app.emit("niolens://settings-updated", &settings);
     Ok(settings)
 }
 
