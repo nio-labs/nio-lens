@@ -2,7 +2,16 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Copy, FileText, Globe, Loader2, MessageSquare, Save, Send, X } from "lucide-vue-next";
+import {
+  ArrowDownTrayIcon,
+  ArrowPathIcon,
+  ChatBubbleLeftRightIcon,
+  DocumentDuplicateIcon,
+  DocumentTextIcon,
+  GlobeAltIcon,
+  PaperAirplaneIcon,
+  XMarkIcon,
+} from "@heroicons/vue/24/outline";
 
 interface FreezeFramePayload {
   width: number;
@@ -277,7 +286,7 @@ onUnmounted(() => {
           @click="cancelOverlay"
           class="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
         >
-          <X class="h-3.5 w-3.5" />
+          <XMarkIcon class="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -293,8 +302,8 @@ onUnmounted(() => {
           :disabled="asking"
           class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
         >
-          <Loader2 v-if="asking" class="h-3.5 w-3.5 animate-spin" />
-          <Send v-else class="h-3.5 w-3.5" />
+          <ArrowPathIcon v-if="asking" class="h-3.5 w-3.5 animate-spin" />
+          <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
           Ask
         </button>
       </form>
@@ -306,21 +315,21 @@ onUnmounted(() => {
             @click="handleCopyOcr"
             class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
           >
-            <FileText class="h-3 w-3" /> Copy OCR
+            <DocumentTextIcon class="h-3 w-3" /> Copy OCR
           </button>
           <button
             type="button"
             @click="handleCopyImage"
             class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
           >
-            <Copy class="h-3 w-3" /> Image
+            <DocumentDuplicateIcon class="h-3 w-3" /> Image
           </button>
           <button
             type="button"
             @click="handleSaveImage"
             class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
           >
-            <Save class="h-3 w-3" /> Save
+            <ArrowDownTrayIcon class="h-3 w-3" /> Save
           </button>
         </div>
 
@@ -330,7 +339,7 @@ onUnmounted(() => {
           class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
           :class="model === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
         >
-          <Globe class="h-3 w-3" />
+          <GlobeAltIcon class="h-3 w-3" />
           {{ model === "mink" ? "Mink Web" : "Mink S" }}
         </button>
       </div>
@@ -348,7 +357,7 @@ onUnmounted(() => {
             @click="copyAnswer"
             class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-[11px] hover:bg-secondary/80"
           >
-            <Copy class="h-3 w-3" /> Copy
+            <DocumentDuplicateIcon class="h-3 w-3" /> Copy
           </button>
           <button
             v-if="sessionId"
@@ -356,7 +365,7 @@ onUnmounted(() => {
             @click="handleContinueInChat"
             class="inline-flex items-center gap-1 rounded bg-primary px-2 py-0.5 text-[11px] text-primary-foreground hover:opacity-90"
           >
-            <MessageSquare class="h-3 w-3" /> Continue in Chat
+            <ChatBubbleLeftRightIcon class="h-3 w-3" /> Continue in Chat
           </button>
         </div>
       </div>

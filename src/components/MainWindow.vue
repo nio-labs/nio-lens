@@ -3,17 +3,17 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  Camera,
-  CheckCircle2,
-  Download,
-  Globe,
-  Loader2,
-  MessageSquare,
-  Send,
-  Settings,
-  Sparkles,
-  Trash2,
-} from "lucide-vue-next";
+  ArrowDownTrayIcon,
+  ArrowPathIcon,
+  CameraIcon,
+  ChatBubbleLeftRightIcon,
+  CheckCircleIcon,
+  Cog6ToothIcon,
+  GlobeAltIcon,
+  PaperAirplaneIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "@heroicons/vue/24/outline";
 
 interface CacheStats {
   modelsDir: string;
@@ -262,7 +262,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <div class="h-7 w-7 rounded-md bg-primary/15 text-primary flex items-center justify-center">
-              <Sparkles class="h-4 w-4" />
+              <SparklesIcon class="h-4 w-4" />
             </div>
             <span class="font-semibold text-sm">NioLens</span>
           </div>
@@ -276,7 +276,7 @@ onUnmounted(() => {
           @click="handleCaptureNow"
           class="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
         >
-          <Camera class="h-3.5 w-3.5" />
+          <CameraIcon class="h-3.5 w-3.5" />
           Capture ({{ status?.settings.hotkey ?? "Ctrl+Shift+L" }})
         </button>
 
@@ -287,7 +287,7 @@ onUnmounted(() => {
             class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
             :class="activeTab === 'chat' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
           >
-            <MessageSquare class="h-3 w-3" /> Chat
+            <ChatBubbleLeftRightIcon class="h-3 w-3" /> Chat
           </button>
           <button
             type="button"
@@ -295,7 +295,7 @@ onUnmounted(() => {
             class="inline-flex items-center justify-center gap-1 rounded py-1 transition"
             :class="activeTab === 'settings' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
           >
-            <Settings class="h-3 w-3" /> Settings
+            <Cog6ToothIcon class="h-3 w-3" /> Settings
           </button>
         </div>
       </div>
@@ -324,7 +324,7 @@ onUnmounted(() => {
             @click.stop="handleDeleteSession(s.id)"
             class="opacity-0 group-hover:opacity-100 rounded p-1 hover:bg-background text-muted-foreground hover:text-red-400"
           >
-            <Trash2 class="h-3 w-3" />
+            <TrashIcon class="h-3 w-3" />
           </button>
         </div>
       </div>
@@ -377,7 +377,7 @@ onUnmounted(() => {
               class="inline-flex items-center gap-1 rounded-md border px-2.5 py-2 text-xs hover:bg-secondary"
               :class="chatModel === 'mink' ? 'border-primary text-primary' : 'text-muted-foreground'"
             >
-              <Globe class="h-3.5 w-3.5" />
+              <GlobeAltIcon class="h-3.5 w-3.5" />
               {{ chatModel === "mink" ? "Mink Web" : "Mink S" }}
             </button>
             <input
@@ -391,15 +391,15 @@ onUnmounted(() => {
               :disabled="sending"
               class="inline-flex items-center gap-1 rounded-md bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
             >
-              <Loader2 v-if="sending" class="h-3.5 w-3.5 animate-spin" />
-              <Send v-else class="h-3.5 w-3.5" />
+              <ArrowPathIcon v-if="sending" class="h-3.5 w-3.5 animate-spin" />
+              <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
               Send
             </button>
           </form>
         </div>
 
         <div v-else class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
-          <Sparkles class="h-8 w-8 text-primary/70" />
+          <SparklesIcon class="h-8 w-8 text-primary/70" />
           <div class="space-y-1">
             <h2 class="text-sm font-medium">Ready to capture</h2>
             <p class="text-xs text-muted-foreground max-w-xs">
@@ -414,7 +414,7 @@ onUnmounted(() => {
               @click="handleDownload('mink-s')"
               class="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium hover:bg-secondary/80"
             >
-              <Download class="h-3.5 w-3.5" />
+              <ArrowDownTrayIcon class="h-3.5 w-3.5" />
               Download Mink S (~319 MB)
             </button>
           </div>
@@ -476,7 +476,7 @@ onUnmounted(() => {
           <div class="flex items-center justify-between pt-1">
             <span>Mink S (`mink-s-reflex-0.5b-iq3_xxs`)</span>
             <span v-if="status.cache.minkSReady" class="inline-flex items-center gap-1 text-primary">
-              <CheckCircle2 class="h-3.5 w-3.5" /> Ready
+              <CheckCircleIcon class="h-3.5 w-3.5" /> Ready
             </span>
             <button
               v-else
@@ -492,7 +492,7 @@ onUnmounted(() => {
           <div class="flex items-center justify-between">
             <span>Mink Web Scout (`mink-scout-0.5b-q4_k_m`)</span>
             <span v-if="status.cache.minkReady" class="inline-flex items-center gap-1 text-primary">
-              <CheckCircle2 class="h-3.5 w-3.5" /> Ready
+              <CheckCircleIcon class="h-3.5 w-3.5" /> Ready
             </span>
             <button
               v-else
