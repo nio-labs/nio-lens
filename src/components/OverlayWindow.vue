@@ -68,6 +68,7 @@ const asking = ref(false);
 const answer = ref("");
 const sessionId = ref<string | null>(null);
 const statusNote = ref<string | null>(null);
+const needsOcrInstall = ref(false);
 const needsModelDownload = ref<"mink-s" | "mink" | null>(null);
 const downloadingModel = ref(false);
 const activeRequestId = ref<string | null>(null);
@@ -112,6 +113,7 @@ function resetSelection() {
   answer.value = "";
   sessionId.value = null;
   statusNote.value = null;
+  needsOcrInstall.value = false;
   needsModelDownload.value = null;
   asking.value = false;
   activeRequestId.value = null;
@@ -150,13 +152,23 @@ function onPointerUp() {
 async function handleCopyOcr() {
   const rect = toPhysicalCropRect();
   if (!rect) return;
+  needsOcrInstall.value = false;
   statusNote.value = "Running local OCR...";
   try {
     const text = await invoke<string>("ocr_selection", { rect, copyToClipboard: true });
     statusNote.value = text ? "OCR text copied to clipboard" : "No text detected";
   } catch (err) {
-    statusNote.value = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error ? err.message : String(err);
+    statusNote.value = msg;
+    if (msg.includes("Local OCR unavailable")) {
+      needsOcrInstall.value = true;
+    }
   }
+}
+
+async function copyOcrInstallCommand() {
+  await navigator.clipboard.writeText("sudo apt update && sudo apt install -y tesseract-ocr");
+  statusNote.value = "Install command copied. Run it in your terminal, then retry OCR.";
 }
 
 async function handleCopyImage() {
@@ -457,6 +469,32 @@ onUnmounted(() => {
       </div>
 
       <p v-if="statusNote" class="text-[11px] text-muted-foreground">{{ statusNote }}</p>
+
+      <div
+        v-if="needsOcrInstall"
+        class="rounded-md border bg-background/85 p-2.5 text-[11px] space-y-2"
+      >
+        <p class="font-medium text-foreground">Install Local OCR (`tesseract-ocr`)</p>
+        <p class="text-muted-foreground">
+          Run <code class="text-foreground">sudo apt install -y tesseract-ocr</code> in your terminal, then click Retry.
+        </p>
+        <div class="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            @click="copyOcrInstallCommand"
+            class="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-secondary"
+          >
+            <DocumentDuplicateIcon class="h-3 w-3" /> Copy Command
+          </button>
+          <button
+            type="button"
+            @click="handleCopyOcr"
+            class="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-primary-foreground font-medium hover:opacity-90"
+          >
+            Retry OCR
+          </button>
+        </div>
+      </div>
 
       <div v-if="needsModelDownload" class="flex items-center justify-between gap-2 rounded-md border bg-background/80 px-2.5 py-2 text-[11px]">
         <span class="text-muted-foreground">Need {{ needsModelDownload }} locally?</span>
