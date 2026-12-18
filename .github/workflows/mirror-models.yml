@@ -20,12 +20,15 @@ jobs:
         run: |
           mkdir -p artifacts
           BASE="https://huggingface.co/monynith/nio-xs-models/resolve/main"
+          echo "Fetching mink-s-reflex-0.5b-iq3_xxs.gguf..."
+          curl -fL --retry 3 -o "artifacts/mink-s-reflex-0.5b-iq3_xxs.gguf" "$BASE/mink-s-reflex-0.5b-iq3_xxs.gguf"
           for file in \
-            mink-s-reflex-0.5b-iq3_xxs.gguf \
             mink-lora-python-async.gguf \
             mink-lora-rust.gguf; do
-            echo "Fetching $file..."
-            curl -fL --retry 3 -o "artifacts/$file" "$BASE/$file"
+            echo "Fetching optional $file..."
+            curl -fL --retry 2 -o "artifacts/$file" "$BASE/$file" || \
+              curl -fL --retry 2 -o "artifacts/$file" "$BASE/mink_loras/$file" || \
+              rm -f "artifacts/$file"
           done
           ls -lh artifacts/
 
