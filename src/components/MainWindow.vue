@@ -163,7 +163,9 @@ const chatScrollRef = ref<HTMLElement | null>(null);
 const composerRef = ref<HTMLTextAreaElement | null>(null);
 const chatModel = ref<string>("mink-s");
 const chatAgyModel = ref<string>("");
+const chatNioModel = ref<string>("");
 const agyModels = ref<AgyModelOption[]>([]);
+const nioModels = ref<AgyModelOption[]>([]);
 const sending = ref(false);
 const streamingAnswer = ref("");
 const activeRequestId = ref<string | null>(null);
@@ -330,6 +332,13 @@ async function refreshAll() {
       })
       .catch(() => {});
   }
+  if (st.agents.some((a) => a.id === "nio" && a.installed) && nioModels.value.length === 0) {
+    invoke<AgyModelOption[]>("list_nio_models")
+      .then((mods) => {
+        nioModels.value = mods;
+      })
+      .catch(() => {});
+  }
   if (activeSessionId.value && list.some((s) => s.id === activeSessionId.value)) {
     await selectSession(activeSessionId.value);
   } else if (list.length > 0) {
@@ -475,7 +484,12 @@ async function handleSendFollowUp() {
       prompt: q,
       requestId,
       model: chatModel.value,
-      agentModel: chatModel.value === "agent:agy" && chatAgyModel.value ? chatAgyModel.value : null,
+      agentModel:
+        chatModel.value === "agent:agy" && chatAgyModel.value
+          ? chatAgyModel.value
+          : chatModel.value === "agent:nio" && chatNioModel.value
+            ? chatNioModel.value
+            : null,
     });
     messages.value = await invoke<ChatMessage[]>("get_session_messages", { sessionId: sid });
   } catch (err) {
@@ -1242,7 +1256,9 @@ onUnmounted(() => {
                         ? "Mink"
                         : chatModel === "agent:agy" && chatAgyModel
                           ? `AGY · ${chatAgyModel}`
-                          : chatModel.replace(/^agent:/, "").toUpperCase()
+                          : chatModel === "agent:nio" && chatNioModel
+                            ? `Nio · ${chatNioModel}`
+                            : chatModel.replace(/^agent:/, "").toUpperCase()
                   }}
                 </span>
                 <span v-if="sending" class="relative flex h-2 w-2">
@@ -1298,6 +1314,21 @@ onUnmounted(() => {
                     <option value="" class="bg-background text-foreground">AGY Default</option>
                     <option
                       v-for="m in agyModels"
+                      :key="m.id"
+                      :value="m.id"
+                      class="bg-background text-foreground"
+                    >
+                      {{ m.label }}
+                    </option>
+                  </select>
+                  <select
+                    v-if="chatModel === 'agent:nio' && nioModels.length > 0"
+                    v-model="chatNioModel"
+                    class="h-7 max-w-[230px] rounded-md border bg-background text-foreground px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-ring"
+                  >
+                    <option value="" class="bg-background text-foreground">NioAI Default</option>
+                    <option
+                      v-for="m in nioModels"
                       :key="m.id"
                       :value="m.id"
                       class="bg-background text-foreground"

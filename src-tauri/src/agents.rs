@@ -1,5 +1,5 @@
 use crate::nioxs::StreamToken;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,7 +16,7 @@ pub struct AgentInfo {
     pub installed: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgyModelOption {
     pub id: String,
@@ -193,6 +193,34 @@ pub async fn list_agy_models() -> Vec<AgyModelOption> {
     parse_agy_models(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// Lists available models from `nio models --format json` when `nio` is installed.
+pub async fn list_nio_models() -> Vec<AgyModelOption> {
+    let Some(nio_bin) = resolve_command_path("nio") else {
+        return Vec::new();
+    };
+    let Ok(output) = Command::new(nio_bin)
+        .args(["models", "--format", "json"])
+        .output()
+        .await
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let parsed = serde_json::from_slice::<Vec<AgyModelOption>>(&output.stdout).unwrap_or_default();
+    parsed
+        .into_iter()
+        .filter(|m| {
+            if let Some(rest) = m.id.strip_prefix("nioxs::") {
+                rest.starts_with("mink") || rest.starts_with("rhino")
+            } else {
+                true
+            }
+        })
+        .collect()
+}
+
 /// Resolves the CLI binary and non-interactive arguments for a supported agent ID.
 pub fn resolve_agent_args(
     agent_id: &str,
@@ -202,7 +230,20 @@ pub fn resolve_agent_args(
 ) -> Result<(&'static str, Vec<String>), String> {
     let img_str = image_path.map(|p| p.to_string_lossy().into_owned());
     match agent_id {
-        "nio" => Ok(("nio", vec!["-p".into(), full_prompt.into()])),
+        "nio" => {
+            let mut args = vec!["run".into(), "--no-project-tools".into()];
+            if let Some(m) = model_override.map(str::trim).filter(|s| !s.is_empty()) {
+                args.push("--model".into());
+                args.push(m.into());
+            }
+            if let Some(path) = img_str {
+                args.push("--file".into());
+                args.push(path);
+            }
+            args.push("--".into());
+            args.push(full_prompt.into());
+            Ok(("nio", args))
+        }
         "agy" => {
             let mut args = Vec::new();
             if let Some(m) = model_override.map(str::trim).filter(|s| !s.is_empty()) {
@@ -403,6 +444,24 @@ mod tests {
     #[test]
     fn resolves_agent_cli_args() {
         let img = Path::new("/tmp/cap.png");
+        let (cmd_nio, args_nio) =
+            resolve_agent_args("nio", "hello", Some("nioxs::mink-1.5b"), Some(img))
+                .expect("nio args");
+        assert_eq!(cmd_nio, "nio");
+        assert_eq!(
+            args_nio,
+            vec![
+                "run",
+                "--no-project-tools",
+                "--model",
+                "nioxs::mink-1.5b",
+                "--file",
+                "/tmp/cap.png",
+                "--",
+                "hello",
+            ]
+        );
+
         let (cmd, args) =
             resolve_agent_args("claude", "hello", None, Some(img)).expect("claude args");
         assert_eq!(cmd, "claude");

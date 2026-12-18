@@ -289,6 +289,11 @@ async fn list_agy_models() -> Vec<AgyModelOption> {
 }
 
 #[tauri::command]
+async fn list_nio_models() -> Vec<AgyModelOption> {
+    agents::list_nio_models().await
+}
+
+#[tauri::command]
 fn get_capture_diagnostics() -> CaptureDiagnostics {
     probe_capture_diagnostics()
 }
@@ -557,7 +562,7 @@ fn format_model_label(active_model: &str, agent_model: Option<&str>) -> String {
                     "nio" => "Nio",
                     other => other,
                 };
-                if agent_id == "agy"
+                if matches!(agent_id, "agy" | "nio")
                     && let Some(sub) = agent_model.map(str::trim).filter(|s| !s.is_empty())
                 {
                     return format!("{agent_label} · {sub}");
@@ -598,7 +603,11 @@ async fn ask_selection(
         Some(m) if !m.is_empty() => m,
         _ => settings.default_model,
     };
-    let effective_agent_model = agent_model.or(settings.agy_model);
+    let effective_agent_model = if selected_model == "agent:agy" {
+        agent_model.or(settings.agy_model)
+    } else {
+        agent_model
+    };
     let ocr_text = if selected_model.starts_with("agent:") {
         ocr_res.unwrap_or_default()
     } else {
@@ -938,7 +947,11 @@ async fn send_chat_message(
     let settings = storage.get_settings()?;
 
     let active_model = model.unwrap_or(session.model);
-    let effective_agent_model = agent_model.or(settings.agy_model);
+    let effective_agent_model = if active_model == "agent:agy" {
+        agent_model.or(settings.agy_model)
+    } else {
+        agent_model
+    };
     let started = std::time::Instant::now();
     let mut stream_tokens: Option<usize> = None;
     let answer = if let Some(agent_id) = active_model.strip_prefix("agent:") {
@@ -1453,6 +1466,7 @@ pub fn run() {
             vacuum_database,
             list_agents,
             list_agy_models,
+            list_nio_models,
             get_capture_diagnostics,
             open_privacy_settings,
             check_for_update,
