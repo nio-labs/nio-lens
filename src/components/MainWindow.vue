@@ -167,6 +167,9 @@ const showModelModal = ref(false);
 const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
 const confirmDeleteId = ref<string | null>(null);
 const confirmClearAll = ref(false);
+const inspectorOpen = ref(false);
+const inspectorVisuals = ref("");
+const copiedOcr = ref(false);
 const watchStatus = ref<WatchStatus | null>(null);
 const isSidebarCollapsed = ref(localStorage.getItem("niolens_sidebar_collapsed") === "true");
 const sidebarWidth = ref(
@@ -575,6 +578,86 @@ function resetPresets() {
   settingsForm.value.presets = DEFAULT_PRESETS.map((p) => ({ ...p }));
 }
 
+async function openCaptureInspector() {
+  if (!activeSession.value?.imageDataUrl) return;
+  inspectorOpen.value = true;
+  inspectorVisuals.value = "";
+  try {
+    inspectorVisuals.value = await invoke<string>("inspect_session_visuals", {
+      sessionId: activeSession.value.id,
+    });
+  } catch {
+    inspectorVisuals.value = "";
+  }
+}
+
+async function copyInspectorOcr() {
+  if (!activeSession.value?.ocrText) return;
+  try {
+    await navigator.clipboard.writeText(activeSession.value.ocrText);
+    copiedOcr.value = true;
+    setTimeout(() => {
+      copiedOcr.value = false;
+    }, 1500);
+  } catch {
+    notice.value = "Clipboard unavailable";
+  }
+}
+
+function handleExportMarkdown() {
+  if (!activeSession.value) return;
+  const s = activeSession.value;
+  const lines: string[] = [
+    `# ${s.title}`,
+    "",
+    `- **Created**: ${formatFullTimestamp(s.createdAt)}`,
+    `- **Default Model**: ${s.model}`,
+    "",
+  ];
+  if (s.ocrText?.trim()) {
+    lines.push("## Extracted OCR Text", "", "```", s.ocrText.trim(), "```", "");
+  }
+  lines.push("## Conversation", "");
+  for (const m of messages.value) {
+    const label = m.role === "assistant" && m.model ? `Assistant (${m.model})` : m.role === "assistant" ? "Assistant" : "User";
+    const ts = m.createdAt ? ` · ${formatFullTimestamp(m.createdAt)}` : "";
+    lines.push(`### ${label}${ts}`, "", m.content, "");
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const slug = s.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48) || s.id;
+  a.href = url;
+  a.download = `niolens-${slug}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+  notice.value = `Exported ${a.download}`;
+}
+
+async function handleRetryMessage(filteredIdx: number) {
+  if (!activeSession.value || sending.value) return;
+  const targetMsg = filteredMessages.value[filteredIdx];
+  if (!targetMsg) return;
+  const allMsgs = messages.value;
+  const pos = allMsgs.findIndex((m) => m.id === targetMsg.id);
+  let promptToRetry = "";
+  for (let i = (pos >= 0 ? pos : allMsgs.length) - 1; i >= 0; i--) {
+    if (allMsgs[i].role === "user") {
+      promptToRetry = allMsgs[i].content;
+      break;
+    }
+  }
+  if (!promptToRetry) {
+    promptToRetry = activeSession.value.title;
+  }
+  followUpPrompt.value = promptToRetry;
+  await handleSendFollowUp();
+}
+
 async function handlePinMessage(content: string) {
   if (!content) return;
   await invoke("pin_card", {
@@ -880,12 +963,19 @@ onUnmounted(() => {
       <div v-if="activeTab === 'chat'" class="flex-1 flex flex-col min-h-0">
         <div v-if="activeSession" class="flex-1 flex flex-col min-h-0">
           <div class="p-3 border-b bg-card/40 flex items-center gap-3">
-            <img
+            <button
               v-if="activeSession.imageDataUrl"
-              :src="activeSession.imageDataUrl"
-              alt="Capture"
-              class="h-12 w-20 rounded border object-cover bg-black"
-            />
+              type="button"
+              title="Inspect capture (zoom, OCR & colors)"
+              @click="openCaptureInspector"
+              class="shrink-0 rounded border overflow-hidden hover:ring-2 hover:ring-primary/60 transition"
+            >
+              <img
+                :src="activeSession.imageDataUrl"
+                alt="Capture"
+                class="h-12 w-20 object-cover bg-black"
+              />
+            </button>
             <div class="min-w-0 flex-1">
               <h2 class="text-sm font-medium truncate">{{ activeSession.title }}</h2>
               <p
@@ -918,6 +1008,15 @@ onUnmounted(() => {
             </div>
             <button
               type="button"
+              title="Export chat as Markdown (.md)"
+              @click="handleExportMarkdown"
+              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+            >
+              <ArrowDownTrayIcon class="h-3.5 w-3.5" />
+              Export
+            </button>
+            <button
+              type="button"
               @click="handleDeleteSession(activeSession.id)"
               @blur="confirmDeleteId = null"
               class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] hover:bg-secondary transition"
@@ -940,7 +1039,7 @@ onUnmounted(() => {
               No messages in this chat match "{{ messageSearch.trim() }}".
             </p>
             <div
-              v-for="msg in filteredMessages"
+              v-for="(msg, idx) in filteredMessages"
               :key="msg.id"
               class="rounded-lg p-3 text-xs"
               :class="[
@@ -967,15 +1066,25 @@ onUnmounted(() => {
                     {{ formatMessageTime(msg.createdAt) }}
                   </span>
                 </div>
-                <button
-                  v-if="msg.role === 'assistant'"
-                  type="button"
-                  title="Pin floating card"
-                  @click="handlePinMessage(msg.content)"
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
-                >
-                  <BookmarkIcon class="h-3 w-3" /> Pin
-                </button>
+                <div v-if="msg.role === 'assistant'" class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    :disabled="sending"
+                    title="Retry this prompt with the selected composer model"
+                    @click="handleRetryMessage(idx)"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40"
+                  >
+                    <ArrowPathIcon class="h-3 w-3" /> Retry
+                  </button>
+                  <button
+                    type="button"
+                    title="Pin floating card"
+                    @click="handlePinMessage(msg.content)"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <BookmarkIcon class="h-3 w-3" /> Pin
+                  </button>
+                </div>
               </div>
               <MarkdownMessage :content="msg.content" />
             </div>
@@ -1412,6 +1521,53 @@ onUnmounted(() => {
         {{ notice }}
       </div>
     </main>
+
+    <!-- Capture Inspector Modal -->
+    <div
+      v-if="inspectorOpen && activeSession?.imageDataUrl"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      @click.self="inspectorOpen = false"
+    >
+      <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border bg-background shadow-2xl">
+        <div class="flex items-center justify-between border-b bg-card px-4 py-2.5">
+          <div class="min-w-0">
+            <h3 class="text-xs font-semibold truncate">Capture Inspector — {{ activeSession.title }}</h3>
+            <p v-if="inspectorVisuals" class="text-[11px] text-muted-foreground truncate">
+              {{ inspectorVisuals }}
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="inspectorOpen = false"
+            class="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <XMarkIcon class="h-4 w-4" />
+          </button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 space-y-3">
+          <div class="flex items-center justify-center rounded-lg border bg-black/90 p-2">
+            <img
+              :src="activeSession.imageDataUrl"
+              alt="Captured region"
+              class="max-h-[45vh] w-auto object-contain rounded"
+            />
+          </div>
+          <div v-if="activeSession.ocrText" class="rounded-lg border bg-card p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-muted-foreground">Extracted OCR Text</span>
+              <button
+                type="button"
+                @click="copyInspectorOcr"
+                class="rounded bg-secondary px-2 py-0.5 text-[10px] hover:bg-secondary/80"
+              >
+                {{ copiedOcr ? "Copied" : "Copy OCR" }}
+              </button>
+            </div>
+            <pre class="max-h-36 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] text-foreground">{{ activeSession.ocrText }}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <div
       v-if="showModelModal"

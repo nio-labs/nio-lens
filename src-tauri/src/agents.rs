@@ -67,10 +67,31 @@ const AGENT_SPECS: &[AgentSpec] = &[
     },
 ];
 
-fn is_command_on_path(cmd: &str) -> bool {
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return false;
-    };
+fn extra_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        dirs.push(home.join(".local/bin"));
+        dirs.push(home.join(".cargo/bin"));
+        dirs.push(home.join(".nioxs/bin"));
+        dirs.push(home.join(".npm-global/bin"));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    }
+    dirs
+}
+
+fn resolve_command_path(cmd: &str) -> Option<PathBuf> {
+    let mut search_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for extra in extra_bin_dirs() {
+        if !search_dirs.contains(&extra) {
+            search_dirs.push(extra);
+        }
+    }
 
     #[cfg(target_os = "windows")]
     let exts: Vec<String> = std::env::var("PATHEXT")
@@ -80,22 +101,26 @@ fn is_command_on_path(cmd: &str) -> bool {
         .filter(|s| !s.is_empty())
         .collect();
 
-    for dir in std::env::split_paths(&path_var) {
+    for dir in search_dirs {
         let candidate = dir.join(cmd);
         if candidate.is_file() {
-            return true;
+            return Some(candidate);
         }
         #[cfg(target_os = "windows")]
         {
             for ext in &exts {
                 let with_ext = dir.join(format!("{cmd}{ext}"));
                 if with_ext.is_file() {
-                    return true;
+                    return Some(with_ext);
                 }
             }
         }
     }
-    false
+    None
+}
+
+fn is_command_on_path(cmd: &str) -> bool {
+    resolve_command_path(cmd).is_some()
 }
 
 /// Probes `PATH` for supported local AI coding agent CLIs.
@@ -156,10 +181,10 @@ pub fn parse_agy_models(raw: &str) -> Vec<AgyModelOption> {
 
 /// Lists available models from `agy models` when `agy` is installed.
 pub async fn list_agy_models() -> Vec<AgyModelOption> {
-    if !is_command_on_path("agy") {
+    let Some(agy_bin) = resolve_command_path("agy") else {
         return Vec::new();
-    }
-    let Ok(output) = Command::new("agy").arg("models").output().await else {
+    };
+    let Ok(output) = Command::new(agy_bin).arg("models").output().await else {
         return Vec::new();
     };
     if !output.status.success() {
@@ -251,8 +276,9 @@ pub async fn run_agent_stream(
     let full_prompt = build_agent_prompt(prompt, ocr_text, temp_path.as_deref());
     let (cmd, args) =
         resolve_agent_args(agent_id, &full_prompt, model_override, temp_path.as_deref())?;
+    let cmd_bin = resolve_command_path(cmd).unwrap_or_else(|| PathBuf::from(cmd));
 
-    let mut child = Command::new(cmd)
+    let mut child = Command::new(&cmd_bin)
         .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

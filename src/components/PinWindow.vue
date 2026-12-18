@@ -8,6 +8,7 @@ import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
   DocumentDuplicateIcon,
+  PaperAirplaneIcon,
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import MarkdownMessage from "./MarkdownMessage.vue";
@@ -36,6 +37,7 @@ const requestId = ref<string | null>(null);
 const sessionId = ref<string | null>(null);
 const errorMsg = ref<string | null>(null);
 const copied = ref(false);
+const quickFollowUp = ref("");
 let expandedSize = false;
 let unlistenPayload: UnlistenFn | null = null;
 let unlistenToken: UnlistenFn | null = null;
@@ -93,6 +95,34 @@ async function restoreMainWindow() {
 
 async function closePin() {
   await invoke("close_pin_card");
+}
+
+async function sendQuickFollowUp() {
+  const q = quickFollowUp.value.trim();
+  if (!q || !sessionId.value || loading.value) return;
+  const reqId = `pin-${Date.now()}`;
+  quickFollowUp.value = "";
+  title.value = q.slice(0, 48);
+  content.value = "";
+  errorMsg.value = null;
+  requestId.value = reqId;
+  loading.value = true;
+  try {
+    const answer = await invoke<string>("send_chat_message", {
+      sessionId: sessionId.value,
+      prompt: q,
+      requestId: reqId,
+      model: model.value || null,
+      agentModel: null,
+    });
+    if (!content.value && answer) {
+      content.value = answer;
+    }
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    loading.value = false;
+  }
 }
 
 onMounted(async () => {
@@ -249,6 +279,27 @@ onUnmounted(() => {
         <MarkdownMessage v-else-if="content" :content="content" />
         <p v-else class="text-muted-foreground">Waiting for answer…</p>
       </main>
+      <form
+        v-if="sessionId"
+        @submit.prevent="sendQuickFollowUp"
+        class="flex items-center gap-1.5 border-t border-border bg-card/70 px-2.5 py-1.5"
+      >
+        <input
+          v-model="quickFollowUp"
+          type="text"
+          :disabled="loading"
+          placeholder="Ask a quick follow-up…"
+          class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+        />
+        <button
+          type="submit"
+          :disabled="loading || !quickFollowUp.trim()"
+          title="Send follow-up"
+          class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"
+        >
+          <PaperAirplaneIcon class="h-3.5 w-3.5" />
+        </button>
+      </form>
     </div>
   </div>
 </template>

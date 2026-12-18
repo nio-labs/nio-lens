@@ -434,6 +434,33 @@ async fn download_model(
     Ok(path.to_string_lossy().into_owned())
 }
 
+fn decode_session_image(url: &str) -> Option<image::RgbaImage> {
+    use base64::Engine as _;
+    let b64 = url
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| url.strip_prefix("data:image/jpeg;base64,"))
+        .or_else(|| url.strip_prefix("data:image/jpg;base64,"))?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    image::load_from_memory(&bytes).ok().map(|d| d.to_rgba8())
+}
+
+#[tauri::command]
+fn inspect_session_visuals(
+    storage: State<'_, StorageState>,
+    session_id: String,
+) -> Result<String, String> {
+    let session = storage
+        .get_session(&session_id)?
+        .ok_or_else(|| "Session not found".to_string())?;
+    let summary = session
+        .image_data_url
+        .as_deref()
+        .and_then(decode_session_image)
+        .map(|img| describe_image_visuals(&img))
+        .unwrap_or_default();
+    Ok(summary)
+}
+
 fn format_model_label(active_model: &str, agent_model: Option<&str>) -> String {
     match active_model {
         "mink-s" => "Mink S".to_string(),
@@ -815,21 +842,11 @@ async fn send_chat_message(
             transcript.push_str(&format!("{}: {}\n\n", msg.role, msg.content));
         }
         transcript.push_str(&format!("user: {prompt}"));
-        let session_png = session.image_data_url.as_deref().and_then(|url| {
-            use base64::Engine as _;
-            if let Some(b64) = url.strip_prefix("data:image/png;base64,") {
-                base64::engine::general_purpose::STANDARD.decode(b64).ok()
-            } else if let Some(b64) = url
-                .strip_prefix("data:image/jpeg;base64,")
-                .or_else(|| url.strip_prefix("data:image/jpg;base64,"))
-            {
-                let jpeg = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-                let dyn_img = image::load_from_memory(&jpeg).ok()?;
-                encode_png(&dyn_img.to_rgba8()).ok()
-            } else {
-                None
-            }
-        });
+        let session_png = session
+            .image_data_url
+            .as_deref()
+            .and_then(decode_session_image)
+            .and_then(|img| encode_png(&img).ok());
         agents::run_agent_stream(
             &app,
             &request_id,
@@ -848,14 +865,27 @@ async fn send_chat_message(
             return Err("Mink is not downloaded yet. Download Mink first.".to_string());
         }
         nioxs::ensure_nioxs_running(&managed_nioxs).await?;
-        let mut outgoing = Vec::with_capacity(history.len() + 1);
-        if !session.ocr_text.trim().is_empty() {
-            outgoing.push(OutgoingMessage {
-                role: "user".to_string(),
-                content: format!(
+        let mut outgoing = Vec::with_capacity(history.len() + 2);
+        let visual_summary = session
+            .image_data_url
+            .as_deref()
+            .and_then(decode_session_image)
+            .map(|img| describe_image_visuals(&img))
+            .filter(|s| !s.is_empty());
+        if !session.ocr_text.trim().is_empty() || visual_summary.is_some() {
+            let mut ctx = String::new();
+            if let Some(vis) = visual_summary {
+                ctx.push_str(&format!("[Captured image metadata: {vis}]\n"));
+            }
+            if !session.ocr_text.trim().is_empty() {
+                ctx.push_str(&format!(
                     "Initial screen capture context (OCR):\n```\n{}\n```",
                     session.ocr_text
-                ),
+                ));
+            }
+            outgoing.push(OutgoingMessage {
+                role: "user".to_string(),
+                content: ctx,
             });
         }
         for msg in history {
@@ -1290,6 +1320,7 @@ pub fn run() {
             create_casual_session,
             search_sessions,
             get_session_messages,
+            inspect_session_visuals,
             delete_session,
             clear_sessions,
             continue_in_chat,
