@@ -13,7 +13,7 @@ use tokio::process::{Child, Command};
 pub const DEFAULT_HF_ENDPOINT: &str = "https://huggingface.co";
 pub const HF_MODEL_REPO: &str = "monynith/nio-xs-models";
 
-pub const MINK_S_FILENAME: &str = "mink-s-reflex-0.5b-iq3_xxs.gguf";
+pub const MINK_S_FILENAME: &str = "mink-scout-0.5b-q4_k_m.gguf";
 pub const ORCA_TOKENIZER_FILENAME: &str = "orca-tokenizer.json";
 pub const ORCA_TOKENIZER_URL: &str =
     "https://github.com/nio-labs/nio-xs-models/releases/download/v0.6.0/orca-tokenizer.json";
