@@ -15,6 +15,8 @@ pub const HF_MODEL_REPO: &str = "monynith/nio-xs-models";
 
 pub const MINK_S_FILENAME: &str = "mink-s-reflex-0.5b-iq3_xxs.gguf";
 pub const ORCA_TOKENIZER_FILENAME: &str = "orca-tokenizer.json";
+pub const ORCA_TOKENIZER_URL: &str =
+    "https://github.com/nio-labs/nio-xs-models/releases/download/v0.6.0/orca-tokenizer.json";
 pub const MINK_SCOUT_FILENAME: &str = "mink-scout-0.5b-q4_k_m.gguf";
 pub const MINK_BUILDER_FILENAME: &str = "mink-builder-1.5b-q4_k_m.gguf";
 
@@ -337,7 +339,7 @@ fn artifact_list_for_model(
             ),
             (
                 dir.join(ORCA_TOKENIZER_FILENAME),
-                hf_model_url(endpoint, ORCA_TOKENIZER_FILENAME),
+                ORCA_TOKENIZER_URL.to_string(),
             ),
         ],
         "mink" => vec![
@@ -351,7 +353,7 @@ fn artifact_list_for_model(
             ),
             (
                 dir.join(ORCA_TOKENIZER_FILENAME),
-                hf_model_url(endpoint, ORCA_TOKENIZER_FILENAME),
+                ORCA_TOKENIZER_URL.to_string(),
             ),
         ],
         other => return Err(format!("Unsupported model id: {other}")),
