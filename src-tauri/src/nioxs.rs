@@ -186,9 +186,16 @@ pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), Str
         }
     }
 
-    for _ in 0..20 {
+    for _ in 0..60 {
         if TcpStream::connect(NIOXS_ADDR).await.is_ok() {
             return Ok(());
+        }
+        if let Ok(mut guard) = managed.child.lock()
+            && let Some(child) = guard.as_mut()
+            && let Ok(Some(status)) = child.try_wait()
+        {
+            *guard = None;
+            return Err(format!("`nioxs` exited early with status {status}"));
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }

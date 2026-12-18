@@ -152,6 +152,7 @@ const streamingAnswer = ref("");
 const activeRequestId = ref<string | null>(null);
 
 const downloadingModel = ref<string | null>(null);
+const startingNioxs = ref(false);
 const progress = ref<DownloadProgress | null>(null);
 const showModelModal = ref(false);
 const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
@@ -360,15 +361,18 @@ async function handleSendFollowUp() {
   const q = followUpPrompt.value.trim();
   if (!q || !activeSessionId.value || sending.value) return;
 
-  if (chatModel.value === "mink-s" && status.value && !status.value.cache.minkSReady) {
-    modalTargetModel.value = "mink-s";
-    showModelModal.value = true;
-    return;
-  }
-  if (chatModel.value === "mink" && status.value && !status.value.cache.minkReady) {
-    modalTargetModel.value = "mink";
-    showModelModal.value = true;
-    return;
+  if (chatModel.value === "mink-s" || chatModel.value === "mink") {
+    status.value = await invoke<AppStatus>("niolens_status");
+    if (chatModel.value === "mink-s" && !status.value.cache.minkSReady) {
+      modalTargetModel.value = "mink-s";
+      showModelModal.value = true;
+      return;
+    }
+    if (chatModel.value === "mink" && !status.value.cache.minkReady) {
+      modalTargetModel.value = "mink";
+      showModelModal.value = true;
+      return;
+    }
   }
 
   const sid = activeSessionId.value;
@@ -406,6 +410,20 @@ async function handleSendFollowUp() {
     sending.value = false;
     streamingAnswer.value = "";
     activeRequestId.value = null;
+  }
+}
+
+async function handleStartNioxs() {
+  startingNioxs.value = true;
+  notice.value = null;
+  try {
+    await invoke("start_nioxs");
+    showModelModal.value = false;
+    await refreshAll();
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    startingNioxs.value = false;
   }
 }
 
@@ -1303,9 +1321,8 @@ onUnmounted(() => {
               or switch to an installed CLI agent.
             </template>
             <template v-else>
-              The model is downloaded, but the local NioXS gateway (<code class="text-foreground">127.0.0.1:7460</code>)
-              is not running. Start <code class="text-foreground">nioxs serve</code> in a terminal, or
-              switch to an installed CLI agent.
+              The model is downloaded, and NioLens can auto-install and start the local NioXS
+              gateway (<code class="text-foreground">127.0.0.1:7460</code>) for you.
             </template>
           </p>
         </div>
@@ -1337,6 +1354,15 @@ onUnmounted(() => {
           >
             <ArrowDownTrayIcon class="h-3.5 w-3.5" />
             Download {{ modalTargetModel === "mink" ? "Mink (~1.32 GB)" : "Mink S (~280 MB)" }}
+          </button>
+          <button
+            v-else
+            type="button"
+            :disabled="startingNioxs"
+            @click="handleStartNioxs"
+            class="h-8 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+          >
+            {{ startingNioxs ? "Starting NioXS..." : "Start NioXS" }}
           </button>
         </div>
       </div>

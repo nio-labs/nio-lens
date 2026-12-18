@@ -409,6 +409,11 @@ async fn ocr_selection(
 }
 
 #[tauri::command]
+async fn start_nioxs(managed_nioxs: State<'_, ManagedNioxsState>) -> Result<(), String> {
+    nioxs::ensure_nioxs_running(&managed_nioxs).await
+}
+
+#[tauri::command]
 async fn download_mink_s(
     app: AppHandle,
     storage: State<'_, StorageState>,
@@ -1194,6 +1199,7 @@ pub fn run() {
             copy_selection_image,
             save_selection_image,
             ocr_selection,
+            start_nioxs,
             download_mink_s,
             download_model,
             ask_selection,
