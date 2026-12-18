@@ -43,4 +43,11 @@
   body {
     @apply bg-background text-foreground font-sans;
   }
+
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+  }
 }

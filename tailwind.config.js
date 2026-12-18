@@ -5,8 +5,28 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Google Sans Code"', "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ['"Google Sans Code"', "ui-monospace", "SFMono-Regular", "monospace"],
+        sans: [
+          '"Google Sans Code"',
+          '"Noto Sans"',
+          '"Noto Sans Khmer"',
+          '"Noto Sans CJK SC"',
+          '"Segoe UI"',
+          "ui-sans-serif",
+          "system-ui",
+          '"Apple Color Emoji"',
+          '"Segoe UI Emoji"',
+          '"Noto Color Emoji"',
+          "sans-serif",
+        ],
+        mono: [
+          '"Google Sans Code"',
+          '"Noto Sans Mono"',
+          '"Noto Sans"',
+          '"Noto Sans Khmer"',
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
       },
       borderRadius: {
         lg: "var(--radius)",
