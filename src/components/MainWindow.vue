@@ -12,6 +12,7 @@ import {
   ChevronDoubleLeftIcon,
   ChevronDoubleRightIcon,
   Cog6ToothIcon,
+  EllipsisHorizontalIcon,
   EyeIcon,
   MagnifyingGlassIcon,
   MicrophoneIcon,
@@ -170,6 +171,7 @@ const confirmClearAll = ref(false);
 const inspectorOpen = ref(false);
 const inspectorVisuals = ref("");
 const copiedOcr = ref(false);
+const chatMenuOpen = ref(false);
 const watchStatus = ref<WatchStatus | null>(null);
 const isSidebarCollapsed = ref(localStorage.getItem("niolens_sidebar_collapsed") === "true");
 const sidebarWidth = ref(
@@ -988,47 +990,70 @@ onUnmounted(() => {
                 OCR: {{ activeSession.ocrText }}
               </p>
             </div>
-            <div class="relative w-44 shrink-0">
-              <MagnifyingGlassIcon class="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-              <input
-                v-model="messageSearch"
-                type="text"
-                placeholder="Filter messages..."
-                class="w-full rounded-md border bg-background pl-6 pr-6 py-1 text-[11px] placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              />
+            <div class="relative shrink-0">
               <button
-                v-if="messageSearch"
                 type="button"
-                title="Clear filter"
-                @click="messageSearch = ''"
-                class="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                title="Chat actions (Filter, Export, Delete)"
+                @click="chatMenuOpen = !chatMenuOpen; confirmDeleteId = null"
+                class="relative inline-flex h-8 w-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+                :class="chatMenuOpen ? 'bg-secondary text-foreground' : ''"
               >
-                <XMarkIcon class="h-3 w-3" />
+                <EllipsisHorizontalIcon class="h-4 w-4" />
+                <span
+                  v-if="messageSearch.trim()"
+                  class="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary"
+                ></span>
               </button>
+              <div
+                v-if="chatMenuOpen"
+                class="fixed inset-0 z-30"
+                @click="chatMenuOpen = false; confirmDeleteId = null"
+              ></div>
+              <div
+                v-if="chatMenuOpen"
+                class="absolute right-0 top-9 z-40 w-60 rounded-lg border bg-background p-2 shadow-xl space-y-1.5"
+              >
+                <div class="relative">
+                  <MagnifyingGlassIcon class="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    v-model="messageSearch"
+                    type="text"
+                    placeholder="Filter messages..."
+                    class="w-full rounded-md border bg-card pl-6 pr-6 py-1.5 text-[11px] placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                  <button
+                    v-if="messageSearch"
+                    type="button"
+                    title="Clear filter"
+                    @click="messageSearch = ''"
+                    class="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <XMarkIcon class="h-3 w-3" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  @click="handleExportMarkdown(); chatMenuOpen = false"
+                  class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-secondary transition"
+                >
+                  <ArrowDownTrayIcon class="h-3.5 w-3.5 text-muted-foreground" />
+                  Export Markdown (.md)
+                </button>
+                <button
+                  type="button"
+                  @click="handleDeleteSession(activeSession.id)"
+                  class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] hover:bg-secondary transition"
+                  :class="
+                    confirmDeleteId === activeSession.id
+                      ? 'bg-red-500/10 text-red-400 font-medium'
+                      : 'text-red-400'
+                  "
+                >
+                  <TrashIcon class="h-3.5 w-3.5" />
+                  {{ confirmDeleteId === activeSession.id ? "Confirm Delete" : "Delete Chat" }}
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              title="Export chat as Markdown (.md)"
-              @click="handleExportMarkdown"
-              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground transition"
-            >
-              <ArrowDownTrayIcon class="h-3.5 w-3.5" />
-              Export
-            </button>
-            <button
-              type="button"
-              @click="handleDeleteSession(activeSession.id)"
-              @blur="confirmDeleteId = null"
-              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] hover:bg-secondary transition"
-              :class="
-                confirmDeleteId === activeSession.id
-                  ? 'border-red-400 text-red-400'
-                  : 'text-muted-foreground hover:text-red-400'
-              "
-            >
-              <TrashIcon class="h-3.5 w-3.5" />
-              {{ confirmDeleteId === activeSession.id ? "Confirm Delete" : "Delete" }}
-            </button>
           </div>
 
           <div ref="chatScrollRef" class="flex-1 overflow-y-auto p-4 space-y-3">
