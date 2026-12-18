@@ -15,13 +15,16 @@ import {
   EyeIcon,
   MagnifyingGlassIcon,
   MicrophoneIcon,
+  MoonIcon,
   PaperAirplaneIcon,
   PhotoIcon,
   PlusIcon,
+  SunIcon,
   TrashIcon,
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
+import { currentTheme, toggleTheme } from "../lib/theme";
 import { formatFullTimestamp, formatMessageTime, formatRelativeTime } from "../lib/time";
 import MarkdownMessage from "./MarkdownMessage.vue";
 
@@ -701,8 +704,8 @@ onUnmounted(() => {
 
       <div
         :class="[
-          'shrink-0 border-t border-border p-2 w-full flex items-center',
-          isSidebarCollapsed ? 'justify-center' : 'justify-between gap-2',
+          'shrink-0 border-t border-border p-2 w-full flex',
+          isSidebarCollapsed ? 'flex-col items-center gap-1' : 'items-center justify-between gap-2',
         ]"
       >
         <button
@@ -719,12 +722,24 @@ onUnmounted(() => {
           <ChevronDoubleLeftIcon v-else class="h-3.5 w-3.5" />
           <span v-if="!isSidebarCollapsed">Collapse sidebar</span>
         </button>
-        <span
-          v-if="status && !isSidebarCollapsed"
-          class="pr-1.5 text-[10px] font-mono text-muted-foreground/80 shrink-0"
-        >
-          v{{ status.version }}
-        </span>
+        <div class="flex items-center gap-1 shrink-0">
+          <span
+            v-if="status && !isSidebarCollapsed"
+            class="pr-1 text-[10px] font-mono text-muted-foreground/80 shrink-0"
+          >
+            v{{ status.version }}
+          </span>
+          <button
+            type="button"
+            @click="toggleTheme"
+            :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+            :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+            class="h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+          >
+            <SunIcon v-if="currentTheme === 'dark'" class="h-3.5 w-3.5" />
+            <MoonIcon v-else class="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </aside>
 

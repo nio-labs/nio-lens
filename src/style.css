@@ -4,6 +4,23 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+    --background: 0 0% 100%;
+    --foreground: 240 10% 3.9%;
+    --card: 0 0% 98%;
+    --card-foreground: 240 10% 3.9%;
+    --primary: 158 64% 38%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 240 4.8% 94%;
+    --secondary-foreground: 240 5.9% 10%;
+    --muted: 240 4.8% 94%;
+    --muted-foreground: 240 3.8% 46.1%;
+    --border: 240 5.9% 88%;
+    --ring: 158 64% 38%;
+    --radius: 0.625rem;
+  }
+
+  :root.dark {
     color-scheme: dark;
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;
@@ -17,7 +34,6 @@
     --muted-foreground: 240 5% 64.9%;
     --border: 240 3.7% 15.9%;
     --ring: 158 64% 52%;
-    --radius: 0.625rem;
   }
 
   * {
