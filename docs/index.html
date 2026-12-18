@@ -113,10 +113,21 @@
       }
       .nav-links {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 18px;
         font-size: 0.82rem;
         color: var(--muted);
+      }
+      @media (max-width: 640px) {
+        .nav-inner {
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 10px 16px;
+        }
+        .nav-links {
+          gap: 12px;
+        }
       }
       .nav-links a {
         text-decoration: none;
@@ -334,7 +345,7 @@
 
     <main class="wrap">
       <section class="hero" style="margin-top: 0">
-        <span class="pill">v0.3.4 · Open Source (MIT) · Windows / macOS / Linux</span>
+        <span class="pill">v0.5.2 · Open Source (MIT) · Windows / macOS / Linux</span>
         <h1>Turn any screen region into an AI answer in &lt;2s.</h1>
         <p class="sub">
           Built with Rust, Vue 3, Shadcn-Vue, and Tauri v2. Freeze-frame capture, zero-LLM
@@ -342,7 +353,7 @@
         </p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/nio-labs/nio-lens/releases/latest">
-            Download v0.3.4
+            Download v0.5.2
           </a>
           <a class="btn" href="https://github.com/nio-labs/nio-lens">
             Source on GitHub
