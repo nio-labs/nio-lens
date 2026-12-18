@@ -219,9 +219,19 @@ fn color_name_rgb(r: u8, g: u8, b: u8) -> &'static str {
             "white"
         };
     }
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     if s < 0.18 {
-        return if l < 0.35 { "dark gray" } else if l < 0.75 { "gray" } else { "off-white" };
+        return if l < 0.35 {
+            "dark gray"
+        } else if l < 0.75 {
+            "gray"
+        } else {
+            "off-white"
+        };
     }
     let mut h = if (max - rf).abs() < f32::EPSILON {
         (gf - bf) / d + if gf < bf { 6.0 } else { 0.0 }
@@ -232,14 +242,68 @@ fn color_name_rgb(r: u8, g: u8, b: u8) -> &'static str {
     };
     h *= 60.0;
     match h as u16 {
-        0..=14 | 345..=360 => if l < 0.35 { "dark red" } else if l > 0.7 { "pink" } else { "red" },
-        15..=40 => if l < 0.35 { "brown" } else { "orange" },
-        41..=68 => if l < 0.4 { "olive" } else { "yellow" },
-        69..=155 => if l < 0.32 { "dark green" } else if l > 0.7 { "light green" } else { "green" },
-        156..=192 => if l < 0.42 { "teal" } else { "cyan" },
-        193..=255 => if l < 0.32 { "navy blue" } else if l > 0.7 { "light blue" } else { "blue" },
-        256..=295 => if l < 0.35 { "dark purple" } else { "purple" },
-        _ => if l < 0.35 { "magenta" } else { "pink" },
+        0..=14 | 345..=360 => {
+            if l < 0.35 {
+                "dark red"
+            } else if l > 0.7 {
+                "pink"
+            } else {
+                "red"
+            }
+        }
+        15..=40 => {
+            if l < 0.35 {
+                "brown"
+            } else {
+                "orange"
+            }
+        }
+        41..=68 => {
+            if l < 0.4 {
+                "olive"
+            } else {
+                "yellow"
+            }
+        }
+        69..=155 => {
+            if l < 0.32 {
+                "dark green"
+            } else if l > 0.7 {
+                "light green"
+            } else {
+                "green"
+            }
+        }
+        156..=192 => {
+            if l < 0.42 {
+                "teal"
+            } else {
+                "cyan"
+            }
+        }
+        193..=255 => {
+            if l < 0.32 {
+                "navy blue"
+            } else if l > 0.7 {
+                "light blue"
+            } else {
+                "blue"
+            }
+        }
+        256..=295 => {
+            if l < 0.35 {
+                "dark purple"
+            } else {
+                "purple"
+            }
+        }
+        _ => {
+            if l < 0.35 {
+                "magenta"
+            } else {
+                "pink"
+            }
+        }
     }
 }
 
