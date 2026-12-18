@@ -182,7 +182,7 @@ pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
 pub fn to_data_url(img: &RgbaImage) -> Result<String, String> {
     let raw = img.as_raw();
     let mut rgb = Vec::with_capacity((raw.len() / 4) * 3);
-    for px in raw.chunks_exact(4) {
+    for px in raw.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
     }
     let mut bytes = Vec::new();

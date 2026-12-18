@@ -283,12 +283,12 @@ static FLOATING_PILL_ACTIVE: std::sync::atomic::AtomicBool =
 
 #[tauri::command]
 async fn start_capture(app: AppHandle) -> Result<(), String> {
-    if let Some(main_win) = app.get_webview_window("main") {
-        if main_win.is_visible().unwrap_or(false) {
-            RESTORE_MAIN_ON_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
-            let _ = main_win.hide();
-            tokio::time::sleep(std::time::Duration::from_millis(220)).await;
-        }
+    if let Some(main_win) = app.get_webview_window("main")
+        && main_win.is_visible().unwrap_or(false)
+    {
+        RESTORE_MAIN_ON_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = main_win.hide();
+        tokio::time::sleep(std::time::Duration::from_millis(220)).await;
     }
     trigger_capture_overlay(&app)
 }
@@ -320,12 +320,12 @@ fn cancel_capture(app: AppHandle, state: State<'_, FreezeFrameState>) -> Result<
     if let Some(overlay) = app.get_webview_window("overlay") {
         let _ = overlay.hide();
     }
-    if RESTORE_MAIN_ON_CANCEL.swap(false, std::sync::atomic::Ordering::SeqCst) {
-        if let Some(main_win) = app.get_webview_window("main") {
-            let _ = main_win.unminimize();
-            let _ = main_win.show();
-            let _ = main_win.set_focus();
-        }
+    if RESTORE_MAIN_ON_CANCEL.swap(false, std::sync::atomic::Ordering::SeqCst)
+        && let Some(main_win) = app.get_webview_window("main")
+    {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
     }
     Ok(())
 }
