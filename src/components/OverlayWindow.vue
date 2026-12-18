@@ -171,15 +171,39 @@ const toolbarStyle = computed(() => {
   return { top: `${Math.round(top)}px`, left: `${Math.round(left)}px` };
 });
 
+function renderedImageRect() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (!frame.value || !frame.value.width || !frame.value.height) {
+    return { left: 0, top: 0, width: vw, height: vh };
+  }
+  const scale = Math.min(vw / frame.value.width, vh / frame.value.height);
+  const width = frame.value.width * scale;
+  const height = frame.value.height * scale;
+  return {
+    left: (vw - width) / 2,
+    top: (vh - height) / 2,
+    width,
+    height,
+  };
+}
+
 function toPhysicalCropRect() {
   if (!box.value || !frame.value) return null;
-  const scaleX = frame.value.width / window.innerWidth;
-  const scaleY = frame.value.height / window.innerHeight;
+  const r = renderedImageRect();
+  const x1 = Math.max(r.left, box.value.x);
+  const y1 = Math.max(r.top, box.value.y);
+  const x2 = Math.min(r.left + r.width, box.value.x + box.value.width);
+  const y2 = Math.min(r.top + r.height, box.value.y + box.value.height);
+  const selW = Math.max(1, x2 - x1);
+  const selH = Math.max(1, y2 - y1);
+  const scaleX = frame.value.width / r.width;
+  const scaleY = frame.value.height / r.height;
   return {
-    x: Math.round(box.value.x * scaleX),
-    y: Math.round(box.value.y * scaleY),
-    width: Math.round(box.value.width * scaleX),
-    height: Math.round(box.value.height * scaleY),
+    x: Math.round((x1 - r.left) * scaleX),
+    y: Math.round((y1 - r.top) * scaleY),
+    width: Math.round(selW * scaleX),
+    height: Math.round(selH * scaleY),
   };
 }
 
@@ -544,7 +568,7 @@ onUnmounted(() => {
       :src="frame.dataUrl"
       alt=""
       draggable="false"
-      class="pointer-events-none fixed inset-0 h-full w-full object-fill opacity-75"
+      class="pointer-events-none fixed inset-0 h-full w-full object-contain opacity-85"
     />
 
     <div
