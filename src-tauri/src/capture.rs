@@ -198,6 +198,107 @@ pub fn to_data_url(img: &RgbaImage) -> Result<String, String> {
     Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)))
 }
 
+fn color_name_rgb(r: u8, g: u8, b: u8) -> &'static str {
+    let rf = f32::from(r) / 255.0;
+    let gf = f32::from(g) / 255.0;
+    let bf = f32::from(b) / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let l = (max + min) * 0.5;
+    let d = max - min;
+    if d < 0.08 {
+        return if l < 0.12 {
+            "black"
+        } else if l < 0.35 {
+            "dark gray"
+        } else if l < 0.72 {
+            "gray"
+        } else if l < 0.92 {
+            "light gray"
+        } else {
+            "white"
+        };
+    }
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    if s < 0.18 {
+        return if l < 0.35 { "dark gray" } else if l < 0.75 { "gray" } else { "off-white" };
+    }
+    let mut h = if (max - rf).abs() < f32::EPSILON {
+        (gf - bf) / d + if gf < bf { 6.0 } else { 0.0 }
+    } else if (max - gf).abs() < f32::EPSILON {
+        (bf - rf) / d + 2.0
+    } else {
+        (rf - gf) / d + 4.0
+    };
+    h *= 60.0;
+    match h as u16 {
+        0..=14 | 345..=360 => if l < 0.35 { "dark red" } else if l > 0.7 { "pink" } else { "red" },
+        15..=40 => if l < 0.35 { "brown" } else { "orange" },
+        41..=68 => if l < 0.4 { "olive" } else { "yellow" },
+        69..=155 => if l < 0.32 { "dark green" } else if l > 0.7 { "light green" } else { "green" },
+        156..=192 => if l < 0.42 { "teal" } else { "cyan" },
+        193..=255 => if l < 0.32 { "navy blue" } else if l > 0.7 { "light blue" } else { "blue" },
+        256..=295 => if l < 0.35 { "dark purple" } else { "purple" },
+        _ => if l < 0.35 { "magenta" } else { "pink" },
+    }
+}
+
+/// Summarizes image dimensions and dominant sampled colors for non-vision models.
+pub fn describe_image_visuals(img: &RgbaImage) -> String {
+    let w = img.width();
+    let h = img.height();
+    let raw = img.as_raw();
+    if w == 0 || h == 0 || raw.len() < 4 {
+        return String::new();
+    }
+    #[derive(Default)]
+    struct ColorBucket {
+        count: u64,
+        sum_r: u64,
+        sum_g: u64,
+        sum_b: u64,
+    }
+    let step = ((w * h) / 2048).max(1) as usize;
+    let mut buckets: std::collections::HashMap<(u8, u8, u8), ColorBucket> =
+        std::collections::HashMap::new();
+    let mut total = 0_u64;
+    for px in raw.as_chunks::<4>().0.iter().step_by(step) {
+        let key = (px[0] >> 4, px[1] >> 4, px[2] >> 4);
+        let entry = buckets.entry(key).or_default();
+        entry.count += 1;
+        entry.sum_r += u64::from(px[0]);
+        entry.sum_g += u64::from(px[1]);
+        entry.sum_b += u64::from(px[2]);
+        total += 1;
+    }
+    let mut ranked: Vec<ColorBucket> = buckets.into_values().collect();
+    ranked.sort_by_key(|b| std::cmp::Reverse(b.count));
+    let top: Vec<String> = ranked
+        .into_iter()
+        .take(3)
+        .filter(|b| (b.count * 100) / total.max(1) >= 5)
+        .map(|b| {
+            let r = (b.sum_r / b.count) as u8;
+            let g = (b.sum_g / b.count) as u8;
+            let bl = (b.sum_b / b.count) as u8;
+            let pct = (b.count * 100) / total.max(1);
+            format!(
+                "{} (#{:02X}{:02X}{:02X}, {}%)",
+                color_name_rgb(r, g, bl),
+                r,
+                g,
+                bl,
+                pct
+            )
+        })
+        .collect();
+    if top.is_empty() {
+        format!("{w}x{h}px")
+    } else {
+        format!("{w}x{h}px, dominant colors: {}", top.join(", "))
+    }
+}
+
 /// Crops a region from the freeze-frame, clamping coordinates to image bounds.
 pub fn crop_region(frame: &RgbaImage, rect: CropRect) -> Result<RgbaImage, String> {
     let fw = frame.width();

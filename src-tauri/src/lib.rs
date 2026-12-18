@@ -8,8 +8,8 @@ mod watcher;
 use agents::{AgentInfo, AgyModelOption};
 use capture::{
     CaptureDiagnostics, CropRect, FreezeFramePayload, FreezeFrameState, capture_monitor_near,
-    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, encode_png,
-    get_capture_diagnostics as probe_capture_diagnostics,
+    copy_image_to_clipboard, copy_text_to_clipboard, crop_region, describe_image_visuals,
+    encode_png, get_capture_diagnostics as probe_capture_diagnostics,
     open_privacy_settings as launch_privacy_settings, sample_test_frame, to_data_url,
 };
 use nioxs::{CacheStats, ManagedNioxsState, OutgoingMessage};
@@ -474,9 +474,13 @@ async fn ask_selection(
     model: Option<String>,
     agent_model: Option<String>,
 ) -> Result<AskResult, String> {
-    let (png, thumb_url) = {
+    let (png, thumb_url, visual_summary) = {
         let cropped = get_cropped_frame(&state, rect)?;
-        (encode_png(&cropped)?, to_data_url(&cropped).ok())
+        (
+            encode_png(&cropped)?,
+            to_data_url(&cropped).ok(),
+            describe_image_visuals(&cropped),
+        )
     };
     let ocr_res = ocr::extract_text_from_png(&png).await;
     let settings = storage.get_settings()?;
@@ -513,10 +517,12 @@ async fn ask_selection(
         nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let user_content = if ocr_text.trim().is_empty() {
             format!(
-                "[Note: No text was detected by local OCR in the selected screen region.]\n\nQuestion: {prompt}"
+                "[Captured image metadata: {visual_summary}. No text was detected by local OCR.]\n\nQuestion: {prompt}"
             )
         } else {
-            format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}")
+            format!(
+                "[Captured image metadata: {visual_summary}]\nScreen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}"
+            )
         };
 
         nioxs::chat_stream(
