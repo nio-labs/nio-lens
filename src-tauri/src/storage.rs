@@ -371,6 +371,19 @@ impl StorageState {
         Ok(())
     }
 
+    pub fn update_session_title(&self, session_id: &str, title: &str) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute(
+            "UPDATE sessions SET title = ?1 WHERE id = ?2",
+            params![title, session_id],
+        )
+        .map_err(|e| format!("Failed to update session title: {e}"))?;
+        Ok(())
+    }
+
     pub fn clear_all_sessions(&self) -> Result<(), String> {
         let conn = self
             .conn
@@ -545,6 +558,15 @@ mod tests {
 
         db.create_session("s2", "Second", "mink-s", "", None)
             .expect("create s2");
+        db.update_session_title("s2", "Renamed Casual Chat")
+            .expect("update title");
+        assert_eq!(
+            db.get_session("s2")
+                .expect("get s2")
+                .expect("s2 exists")
+                .title,
+            "Renamed Casual Chat"
+        );
         db.clear_all_sessions().expect("clear all");
         assert!(db.list_sessions(10).expect("list after clear").is_empty());
     }

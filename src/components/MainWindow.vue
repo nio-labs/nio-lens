@@ -144,6 +144,7 @@ const messageSearch = ref("");
 
 const followUpPrompt = ref("");
 const chatScrollRef = ref<HTMLElement | null>(null);
+const composerRef = ref<HTMLTextAreaElement | null>(null);
 const chatModel = ref<string>("mink-s");
 const chatAgyModel = ref<string>("");
 const agyModels = ref<AgyModelOption[]>([]);
@@ -325,6 +326,26 @@ async function handleDeleteSession(id: string) {
     messages.value = [];
   }
   await refreshAll();
+}
+
+async function handleNewChat() {
+  notice.value = null;
+  try {
+    const created = await invoke<SessionSummary>("create_casual_session", {
+      model: chatModel.value || null,
+    });
+    if (!sessions.value.some((s) => s.id === created.id)) {
+      sessions.value = [created, ...sessions.value];
+    }
+    activeSessionId.value = created.id;
+    messages.value = [];
+    chatModel.value = created.model;
+    activeTab.value = "chat";
+    await nextTick();
+    composerRef.value?.focus();
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  }
 }
 
 async function handleClearAllSessions() {
@@ -610,6 +631,19 @@ onUnmounted(() => {
         >
           <CameraIcon class="h-3.5 w-3.5 shrink-0" />
           <span v-if="!isSidebarCollapsed">Capture ({{ status?.settings.hotkey ?? "Ctrl+Shift+L" }})</span>
+        </button>
+
+        <button
+          type="button"
+          @click="handleNewChat"
+          title="New Chat"
+          :class="[
+            'inline-flex items-center justify-center rounded-md border border-border text-xs font-medium hover:bg-secondary',
+            isSidebarCollapsed ? 'h-8 w-8 p-0' : 'w-full gap-1.5 px-3 py-1.5',
+          ]"
+        >
+          <PlusIcon class="h-3.5 w-3.5 shrink-0" />
+          <span v-if="!isSidebarCollapsed">New Chat</span>
         </button>
 
         <div
@@ -911,9 +945,14 @@ onUnmounted(() => {
           <form class="p-3 border-t shrink-0" @submit.prevent="handleSendFollowUp">
             <div class="rounded-xl border bg-background/90 p-2.5 space-y-2 focus-within:border-primary/60 focus-within:ring-1 focus-within:ring-primary/30 transition">
               <textarea
+                ref="composerRef"
                 v-model="followUpPrompt"
                 rows="2"
-                placeholder="Ask a follow-up… (Enter to send, Shift+Enter for new line)"
+                :placeholder="
+                  activeSession.imageDataUrl || activeSession.ocrText
+                    ? 'Ask a follow-up… (Enter to send, Shift+Enter for new line)'
+                    : 'Ask anything… (Enter to send, Shift+Enter for new line)'
+                "
                 @keydown.enter.exact.prevent="handleSendFollowUp"
                 class="w-full resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
               ></textarea>
@@ -988,6 +1027,13 @@ onUnmounted(() => {
             </p>
           </div>
           <div class="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              @click="handleNewChat"
+              class="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+            >
+              <PlusIcon class="h-3.5 w-3.5" /> New Chat
+            </button>
             <button
               type="button"
               @click="handleOpenImage"

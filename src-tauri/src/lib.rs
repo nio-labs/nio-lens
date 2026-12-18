@@ -579,6 +579,31 @@ fn list_sessions(storage: State<'_, StorageState>) -> Result<Vec<SessionSummary>
 }
 
 #[tauri::command]
+fn create_casual_session(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+    model: Option<String>,
+) -> Result<SessionSummary, String> {
+    let settings = storage.get_settings()?;
+    let selected_model = match model {
+        Some(m) if !m.trim().is_empty() => m,
+        _ => settings.default_model,
+    };
+    let session_id = format!(
+        "c-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    storage.create_session(&session_id, "New Chat", &selected_model, "", None)?;
+    let _ = app.emit("niolens://sessions-updated", ());
+    storage
+        .get_session(&session_id)?
+        .ok_or_else(|| "Failed to load created chat session".to_string())
+}
+
+#[tauri::command]
 fn search_sessions(
     storage: State<'_, StorageState>,
     query: String,
@@ -745,6 +770,7 @@ async fn send_chat_message(
         .get_session(&session_id)?
         .ok_or_else(|| "Session not found".to_string())?;
     let history = storage.get_messages(&session_id)?;
+    let had_no_history = history.is_empty();
     let settings = storage.get_settings()?;
 
     let active_model = model.unwrap_or(session.model);
@@ -806,6 +832,13 @@ async fn send_chat_message(
     };
     storage.append_message(&session_id, "user", &prompt)?;
     storage.append_message(&session_id, "assistant", &answer)?;
+    if had_no_history && session.title == "New Chat" {
+        let new_title: String = prompt.trim().chars().take(48).collect();
+        if !new_title.is_empty() {
+            let _ = storage.update_session_title(&session_id, &new_title);
+            let _ = app.emit("niolens://sessions-updated", ());
+        }
+    }
     Ok(answer)
 }
 
@@ -1211,6 +1244,7 @@ pub fn run() {
             download_model,
             ask_selection,
             list_sessions,
+            create_casual_session,
             search_sessions,
             get_session_messages,
             delete_session,
