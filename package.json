@@ -1,6 +1,6 @@
 {
   "name": "@nio-labs/nio-lens",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "NioLens — Open-source desktop screen-to-AI overlay with Watch Mode, local OCR, Mink S/Mink, and CLI Agent Bridges",
   "license": "MIT",
   "author": "Nio Labs",
@@ -41,6 +41,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "tauri": "tauri"
   },
   "dependencies": {

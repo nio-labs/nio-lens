@@ -246,6 +246,21 @@ pub fn resolve_agent_args(
     }
 }
 
+/// Removes leftover `niolens-capture-*.png` temp files from previous runs.
+pub fn cleanup_stale_temp_captures() {
+    let dir = std::env::temp_dir();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with("niolens-capture-") && name_str.ends_with(".png") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn temp_capture_path() -> PathBuf {
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -294,13 +309,23 @@ pub async fn run_agent_stream(
     let mut stderr = child.stderr.take();
 
     let mut out_buf = String::new();
+    let mut cancelled = false;
     if let Some(mut reader) = stdout.take() {
         let mut chunk = [0_u8; 1024];
         loop {
-            let n = reader
-                .read(&mut chunk)
-                .await
-                .map_err(|e| format!("Failed reading `{cmd}` output: {e}"))?;
+            if crate::is_request_cancelled(request_id) {
+                cancelled = true;
+                let _ = child.kill().await;
+                break;
+            }
+            let read_res = tokio::select! {
+                r = reader.read(&mut chunk) => Some(r),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(120)) => None,
+            };
+            let Some(res) = read_res else {
+                continue;
+            };
+            let n = res.map_err(|e| format!("Failed reading `{cmd}` output: {e}"))?;
             if n == 0 {
                 break;
             }
@@ -315,6 +340,25 @@ pub async fn run_agent_stream(
                 },
             );
         }
+    }
+
+    if cancelled {
+        if let Some(p) = &temp_path {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = app.emit(
+            "niolens://stream-token",
+            StreamToken {
+                request_id: request_id.to_string(),
+                token: String::new(),
+                done: true,
+            },
+        );
+        return if out_buf.trim().is_empty() {
+            Err("Stopped by user".to_string())
+        } else {
+            Ok(out_buf)
+        };
     }
 
     let mut err_buf = String::new();

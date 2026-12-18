@@ -563,6 +563,9 @@ pub async fn chat_stream(
     let mut stream = resp.bytes_stream();
 
     while let Some(chunk) = stream.next().await {
+        if crate::is_request_cancelled(request_id) {
+            break;
+        }
         let bytes = chunk.map_err(|e| format!("Stream read error: {e}"))?;
         buffer.push_str(&String::from_utf8_lossy(&bytes));
 

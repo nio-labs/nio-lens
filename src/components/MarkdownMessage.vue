@@ -11,11 +11,15 @@ const copiedIdx = ref<number | null>(null);
 const blocks = computed(() => parseMarkdownBlocks(props.content));
 
 async function copyCode(idx: number, code: string) {
-  await navigator.clipboard.writeText(code);
-  copiedIdx.value = idx;
-  setTimeout(() => {
-    if (copiedIdx.value === idx) copiedIdx.value = null;
-  }, 1500);
+  try {
+    await navigator.clipboard.writeText(code);
+    copiedIdx.value = idx;
+    setTimeout(() => {
+      if (copiedIdx.value === idx) copiedIdx.value = null;
+    }, 1500);
+  } catch {
+    // clipboard may be restricted in headless contexts
+  }
 }
 </script>
 

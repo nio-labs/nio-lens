@@ -30,6 +30,67 @@ struct ActiveHotkeyState {
     shortcut: Mutex<Shortcut>,
 }
 
+static CANCELLED_REQUESTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) fn is_request_cancelled(request_id: &str) -> bool {
+    CANCELLED_REQUESTS
+        .lock()
+        .map(|list| list.iter().any(|id| id == request_id))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn cancel_stream(request_id: String) {
+    if let Ok(mut list) = CANCELLED_REQUESTS.lock()
+        && !list.iter().any(|id| id == &request_id)
+    {
+        list.push(request_id);
+        if list.len() > 32 {
+            list.remove(0);
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemHealth {
+    nioxs_running: bool,
+    ocr_ready: bool,
+    db_bytes: u64,
+}
+
+#[tauri::command]
+fn get_system_health() -> SystemHealth {
+    let nioxs_running = std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], 7460)),
+        Duration::from_millis(80),
+    )
+    .is_ok();
+    let ocr_ready = std::process::Command::new("tesseract")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let db_bytes = std::fs::metadata(default_db_path())
+        .map(|m| m.len())
+        .unwrap_or(0);
+    SystemHealth {
+        nioxs_running,
+        ocr_ready,
+        db_bytes,
+    }
+}
+
+#[tauri::command]
+fn vacuum_database(storage: State<'_, StorageState>) -> Result<u64, String> {
+    storage.vacuum()?;
+    Ok(std::fs::metadata(default_db_path())
+        .map(|m| m.len())
+        .unwrap_or(0))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppStatus {
@@ -1179,7 +1240,12 @@ async fn run_watch_tick(app: &AppHandle) {
     {
         let model_label = format_model_label(&cfg.model, cfg.agent_model.as_deref());
         let _ = storage.append_message(&session_id, "user", &prompt);
-        let _ = storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label));
+        let _ = storage.append_message_with_model(
+            &session_id,
+            "assistant",
+            &answer,
+            Some(&model_label),
+        );
         let _ = app.emit("niolens://sessions-updated", ());
         let _ = app.emit(
             "niolens://watch-alert",
@@ -1234,6 +1300,7 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            agents::cleanup_stale_temp_captures();
             let capture_item =
                 MenuItem::with_id(app, "capture", "Capture Region", true, None::<&str>)?;
             let open_item = MenuItem::with_id(app, "open", "Open NioLens", true, None::<&str>)?;
@@ -1299,6 +1366,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             niolens_status,
+            cancel_stream,
+            get_system_health,
+            vacuum_database,
             list_agents,
             list_agy_models,
             get_capture_diagnostics,

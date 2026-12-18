@@ -141,6 +141,9 @@ impl StorageState {
     fn init_conn(conn: Connection) -> Result<Self, String> {
         conn.execute_batch(
             r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
@@ -406,6 +409,16 @@ impl StorageState {
             .map_err(|_| "Storage lock poisoned".to_string())?;
         conn.execute("DELETE FROM sessions", [])
             .map_err(|e| format!("Failed to clear sessions: {e}"))?;
+        Ok(())
+    }
+
+    pub fn vacuum(&self) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "Storage lock poisoned".to_string())?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
+            .map_err(|e| format!("Failed to compact database: {e}"))?;
         Ok(())
     }
 

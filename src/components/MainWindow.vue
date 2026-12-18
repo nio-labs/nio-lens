@@ -20,6 +20,7 @@ import {
   PaperAirplaneIcon,
   PhotoIcon,
   PlusIcon,
+  StopIcon,
   SunIcon,
   TrashIcon,
   XMarkIcon,
@@ -166,12 +167,20 @@ const startingNioxs = ref(false);
 const progress = ref<DownloadProgress | null>(null);
 const showModelModal = ref(false);
 const modalTargetModel = ref<"mink-s" | "mink">("mink-s");
+interface SystemHealth {
+  nioxsRunning: boolean;
+  ocrReady: boolean;
+  dbBytes: number;
+}
+
 const confirmDeleteId = ref<string | null>(null);
 const confirmClearAll = ref(false);
 const inspectorOpen = ref(false);
 const inspectorVisuals = ref("");
 const copiedOcr = ref(false);
 const chatMenuOpen = ref(false);
+const systemHealth = ref<SystemHealth | null>(null);
+const vacuumingDb = ref(false);
 const watchStatus = ref<WatchStatus | null>(null);
 const isSidebarCollapsed = ref(localStorage.getItem("niolens_sidebar_collapsed") === "true");
 const sidebarWidth = ref(
@@ -266,6 +275,12 @@ const cacheMb = computed(() =>
   status.value ? (status.value.cache.totalBytes / (1024 * 1024)).toFixed(1) : "0.0"
 );
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 const downloadPercent = computed(() => {
   if (!progress.value?.totalBytes) return null;
   return Math.min(
@@ -276,17 +291,19 @@ const downloadPercent = computed(() => {
 
 async function refreshAll() {
   const q = sidebarSearch.value.trim();
-  const [st, list, ws, diag] = await Promise.all([
+  const [st, list, ws, diag, health] = await Promise.all([
     invoke<AppStatus>("niolens_status"),
     q
       ? invoke<SessionSummary[]>("search_sessions", { query: q })
       : invoke<SessionSummary[]>("list_sessions"),
     invoke<WatchStatus>("get_watch_status"),
     invoke<CaptureDiagnostics>("get_capture_diagnostics"),
+    invoke<SystemHealth>("get_system_health").catch(() => null),
   ]);
   status.value = st;
   captureDiag.value = diag;
   watchStatus.value = ws;
+  systemHealth.value = health;
   settingsForm.value = { ...st.settings };
   if (st.settings.agyModel) {
     chatAgyModel.value = st.settings.agyModel;
@@ -342,6 +359,7 @@ async function handleDeleteSession(id: string) {
     return;
   }
   confirmDeleteId.value = null;
+  chatMenuOpen.value = false;
   await invoke("delete_session", { sessionId: id });
   if (activeSessionId.value === id) {
     activeSessionId.value = null;
@@ -536,6 +554,26 @@ async function handleOpenPrivacySettings() {
   }
 }
 
+async function handleStopGenerating() {
+  if (!sending.value || !activeRequestId.value) return;
+  await invoke("cancel_stream", { requestId: activeRequestId.value }).catch(() => {});
+}
+
+async function handleVacuumDb() {
+  vacuumingDb.value = true;
+  try {
+    const newBytes = await invoke<number>("vacuum_database");
+    if (systemHealth.value) {
+      systemHealth.value = { ...systemHealth.value, dbBytes: newBytes };
+    }
+    notice.value = "Database compacted.";
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    vacuumingDb.value = false;
+  }
+}
+
 async function handleCheckUpdate() {
   checkingUpdate.value = true;
   notice.value = null;
@@ -685,6 +723,21 @@ function matchesConfiguredHotkey(e: KeyboardEvent, hotkey: string): boolean {
 }
 
 function onWindowKeyDown(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    if (inspectorOpen.value) {
+      inspectorOpen.value = false;
+      return;
+    }
+    if (chatMenuOpen.value) {
+      chatMenuOpen.value = false;
+      confirmDeleteId.value = null;
+      return;
+    }
+    if (showModelModal.value) {
+      showModelModal.value = false;
+      return;
+    }
+  }
   const activeHotkey = status.value?.settings.hotkey ?? "Ctrl+Shift+L";
   if (matchesConfiguredHotkey(e, activeHotkey)) {
     e.preventDefault();
@@ -1203,12 +1256,21 @@ onUnmounted(() => {
                     <MicrophoneIcon class="h-3.5 w-3.5" />
                   </button>
                   <button
+                    v-if="sending"
+                    type="button"
+                    @click="handleStopGenerating"
+                    class="h-7 inline-flex items-center gap-1.5 rounded-md bg-rose-500 px-3 text-xs font-medium text-white hover:bg-rose-600 shrink-0"
+                  >
+                    <StopIcon class="h-3.5 w-3.5" />
+                    Stop
+                  </button>
+                  <button
+                    v-else
                     type="submit"
-                    :disabled="sending || !followUpPrompt.trim()"
+                    :disabled="!followUpPrompt.trim()"
                     class="h-7 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 shrink-0"
                   >
-                    <ArrowPathIcon v-if="sending" class="h-3.5 w-3.5 animate-spin" />
-                    <PaperAirplaneIcon v-else class="h-3.5 w-3.5" />
+                    <PaperAirplaneIcon class="h-3.5 w-3.5" />
                     Send
                   </button>
                 </div>
@@ -1478,6 +1540,48 @@ onUnmounted(() => {
                 {{ ag.installed ? "Ready" : "Not found" }}
               </span>
             </div>
+          </div>
+        </div>
+
+        <div v-if="systemHealth" class="rounded-lg border bg-card p-4 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">System Health</span>
+            <span class="text-[11px] text-muted-foreground">
+              DB: {{ formatBytes(systemHealth.dbBytes) }}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="flex items-center justify-between rounded border px-2.5 py-1.5">
+              <span>NioXS Gateway</span>
+              <span :class="systemHealth.nioxsRunning ? 'text-primary' : 'text-amber-400'">
+                {{ systemHealth.nioxsRunning ? "Running" : "Stopped" }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between rounded border px-2.5 py-1.5">
+              <span>Local OCR (Tesseract)</span>
+              <span :class="systemHealth.ocrReady ? 'text-primary' : 'text-amber-400'">
+                {{ systemHealth.ocrReady ? "Ready" : "Missing" }}
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="!systemHealth.nioxsRunning"
+              type="button"
+              :disabled="startingNioxs"
+              @click="handleStartNioxs"
+              class="rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80 disabled:opacity-50"
+            >
+              {{ startingNioxs ? "Starting..." : "Start NioXS" }}
+            </button>
+            <button
+              type="button"
+              :disabled="vacuumingDb"
+              @click="handleVacuumDb"
+              class="rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80 disabled:opacity-50"
+            >
+              {{ vacuumingDb ? "Compacting..." : "Compact Database" }}
+            </button>
           </div>
         </div>
 

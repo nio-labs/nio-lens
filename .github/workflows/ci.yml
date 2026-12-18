@@ -33,6 +33,12 @@ jobs:
           npm test
           npm run build
 
+      - name: E2E UI smoke tests
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
