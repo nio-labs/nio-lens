@@ -96,8 +96,6 @@ async function closePin() {
 }
 
 onMounted(async () => {
-  document.documentElement.style.backgroundColor = "transparent";
-  document.body.style.backgroundColor = "transparent";
   unlistenPayload = await listen<PinPayload>("niolens://pin-payload", (event) => {
     title.value = event.payload.title || "NioLens";
     content.value = event.payload.content || "";
@@ -127,13 +125,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen flex-col justify-end bg-transparent">
-    <!-- Compact Stitch-style floating pill while thinking before first token -->
+  <div class="flex h-screen w-screen flex-col justify-end bg-background text-foreground">
+    <!-- Compact floating pill while thinking before first token -->
     <div
       v-if="loading && !content && !errorMsg"
       data-tauri-drag-region
       @mousedown="startDrag"
-      class="flex h-12 w-full cursor-move items-center justify-between gap-2.5 rounded-full border border-primary/50 bg-card px-3.5 py-2 text-foreground shadow-lg select-none"
+      class="flex h-full w-full cursor-move items-center justify-between gap-2.5 border border-primary/50 bg-card px-3.5 py-2 text-foreground select-none"
     >
       <div data-tauri-drag-region class="flex min-w-0 items-center gap-2">
         <img src="/logo.svg" alt="NioLens" class="h-5 w-5 rounded shrink-0 pointer-events-none" />
@@ -174,7 +172,7 @@ onUnmounted(() => {
     <!-- Expanded floating card once streaming starts or error/content is ready -->
     <div
       v-else
-      class="flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-background/95 text-foreground"
+      class="flex h-full w-full flex-col overflow-hidden border border-border bg-background text-foreground"
     >
       <header
         data-tauri-drag-region

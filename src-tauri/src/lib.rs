@@ -678,7 +678,7 @@ fn show_floating_pill(
         error: None,
     };
     if let Some(win) = app.get_webview_window("pin") {
-        let _ = win.set_size(tauri::LogicalSize::new(420.0, 56.0));
+        let _ = win.set_size(tauri::LogicalSize::new(420.0, 52.0));
         let _ = win.show();
         let _ = win.set_focus();
     }
