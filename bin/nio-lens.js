@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawnSync, execSync } from "node:child_process";
 import { existsSync, mkdirSync, chmodSync, createWriteStream, renameSync, unlinkSync } from "node:fs";
 import { homedir, platform, arch } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { get } from "node:https";
 
 const REPO = "nio-labs/nio-lens";
@@ -58,10 +58,64 @@ async function fetchLatestAssets() {
   return data.assets || [];
 }
 
+function ensureNioBinary() {
+  const isWin = platform() === "win32";
+  const ext = isWin ? ".exe" : "";
+  try {
+    const cmd = isWin ? "where nio" : "which nio";
+    const found = execSync(cmd, { stdio: ["pipe", "pipe", "ignore"] })
+      .toString()
+      .trim()
+      .split(/\r?\n/)[0];
+    if (found && existsSync(found)) return found;
+  } catch {}
+
+  const candidates = [
+    join(homedir(), ".nio", "bin", `nio${ext}`),
+    join(homedir(), ".local", "bin", `nio${ext}`),
+    join(homedir(), ".cargo", "bin", `nio${ext}`),
+  ];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+
+  console.log("[nio-lens] Installing NioAI CLI (nio)...");
+  try {
+    if (isWin) {
+      execSync(
+        'powershell -NoProfile -Command "irm https://raw.githubusercontent.com/nio-labs/nio/main/install.ps1 | iex"',
+        { stdio: ["pipe", "inherit", "inherit"], timeout: 120000 }
+      );
+    } else {
+      execSync("curl -fsSL https://raw.githubusercontent.com/nio-labs/nio/main/install.sh | sh", {
+        stdio: ["pipe", "inherit", "inherit"],
+        timeout: 120000,
+      });
+    }
+    for (const c of candidates) {
+      if (existsSync(c)) return c;
+    }
+  } catch (err) {
+    console.warn(`[nio-lens] Warning: Could not auto-install NioAI CLI: ${err.message}`);
+  }
+  return null;
+}
+
 async function main() {
   const os = platform();
   const cpu = arch();
   mkdirSync(CACHE_DIR, { recursive: true });
+  const isMetaFlag =
+    PASS_ARGS.includes("--help") ||
+    PASS_ARGS.includes("-h") ||
+    PASS_ARGS.includes("--version") ||
+    PASS_ARGS.includes("-V");
+  const nioPath = isMetaFlag ? null : ensureNioBinary();
+  const env = { ...process.env };
+  const sep = os === "win32" ? ";" : ":";
+  const extraPaths = [CACHE_DIR];
+  if (nioPath) extraPaths.unshift(dirname(nioPath));
+  env.PATH = env.PATH ? `${extraPaths.join(sep)}${sep}${env.PATH}` : extraPaths.join(sep);
 
   if (os === "darwin") {
     const installedApp = "/Applications/NioLens.app";
@@ -88,7 +142,7 @@ async function main() {
   if (os === "win32") {
     const installedExe = join(process.env.LOCALAPPDATA || "", "NioLens", "nio-lens.exe");
     if (!FORCE_UPDATE && existsSync(installedExe)) {
-      const res = spawnSync(installedExe, PASS_ARGS, { stdio: "inherit" });
+      const res = spawnSync(installedExe, PASS_ARGS, { stdio: "inherit", env });
       process.exit(res.status ?? 0);
     }
     const setupPath = join(CACHE_DIR, `NioLens-${cpu}-setup.exe`);
@@ -102,7 +156,7 @@ async function main() {
       }
       await download(match.browser_download_url, setupPath);
     }
-    const res = spawnSync(setupPath, PASS_ARGS, { stdio: "inherit" });
+    const res = spawnSync(setupPath, PASS_ARGS, { stdio: "inherit", env });
     process.exit(res.status ?? 0);
   }
 
@@ -119,7 +173,6 @@ async function main() {
     chmodSync(cached, 0o755);
   }
 
-  const env = { ...process.env };
   if (!env.APPIMAGE_EXTRACT_AND_RUN) {
     env.APPIMAGE_EXTRACT_AND_RUN = "1";
   }
