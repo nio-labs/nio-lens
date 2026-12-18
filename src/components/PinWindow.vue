@@ -84,7 +84,11 @@ async function openInChat() {
 }
 
 async function restoreMainWindow() {
-  await invoke("open_main_window");
+  if (sessionId.value) {
+    await invoke("continue_in_chat", { sessionId: sessionId.value });
+  } else {
+    await invoke("open_main_window");
+  }
 }
 
 async function closePin() {
