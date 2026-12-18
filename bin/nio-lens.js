@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, chmodSync, createWriteStream } from "node:fs";
+import { existsSync, mkdirSync, chmodSync, createWriteStream, renameSync, unlinkSync } from "node:fs";
 import { homedir, platform, arch } from "node:os";
 import { join } from "node:path";
 import { get } from "node:https";
@@ -11,6 +11,7 @@ const FORCE_UPDATE = process.argv.includes("--update");
 const PASS_ARGS = process.argv.slice(2).filter((a) => a !== "--update");
 
 function download(url, dest) {
+  const tmp = `${dest}.part`;
   return new Promise((resolve, reject) => {
     get(url, { headers: { "User-Agent": "nio-lens-launcher" } }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -19,11 +20,30 @@ function download(url, dest) {
       if (res.statusCode !== 200) {
         return reject(new Error(`HTTP ${res.statusCode} downloading ${url}`));
       }
-      const file = createWriteStream(dest);
+      const file = createWriteStream(tmp);
       res.pipe(file);
-      file.on("finish", () => file.close(resolve));
-      file.on("error", reject);
-    }).on("error", reject);
+      file.on("finish", () =>
+        file.close((err) => {
+          if (err) {
+            try { unlinkSync(tmp); } catch {}
+            return reject(err);
+          }
+          try {
+            renameSync(tmp, dest);
+            resolve();
+          } catch (renameErr) {
+            reject(renameErr);
+          }
+        })
+      );
+      file.on("error", (err) => {
+        try { unlinkSync(tmp); } catch {}
+        reject(err);
+      });
+    }).on("error", (err) => {
+      try { unlinkSync(tmp); } catch {}
+      reject(err);
+    });
   });
 }
 
@@ -99,7 +119,15 @@ async function main() {
     chmodSync(cached, 0o755);
   }
 
-  const res = spawnSync(cached, PASS_ARGS, { stdio: "inherit" });
+  const env = { ...process.env };
+  if (!env.APPIMAGE_EXTRACT_AND_RUN) {
+    env.APPIMAGE_EXTRACT_AND_RUN = "1";
+  }
+  const res = spawnSync(cached, PASS_ARGS, { stdio: "inherit", env });
+  if (res.error) {
+    console.error(`Failed to launch ${cached}: ${res.error.message}`);
+    process.exit(1);
+  }
   process.exit(res.status ?? 0);
 }
 
