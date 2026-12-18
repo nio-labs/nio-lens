@@ -106,6 +106,7 @@ interface ChatMessage {
   role: string;
   content: string;
   createdAt: number;
+  model?: string | null;
 }
 
 interface DownloadProgress {
@@ -953,6 +954,12 @@ onUnmounted(() => {
                     {{ msg.role }}
                   </p>
                   <span
+                    v-if="msg.role === 'assistant' && (msg.model || activeSession?.model)"
+                    class="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  >
+                    {{ msg.model || (activeSession?.model === 'mink-s' ? 'Mink S' : activeSession?.model === 'mink' ? 'Mink' : activeSession?.model?.replace(/^agent:/, '').toUpperCase()) }}
+                  </span>
+                  <span
                     v-if="msg.createdAt"
                     :title="formatFullTimestamp(msg.createdAt)"
                     class="text-[10px] text-muted-foreground/80"
@@ -979,6 +986,17 @@ onUnmounted(() => {
             >
               <div class="flex items-center gap-2 mb-1">
                 <p class="text-[10px] font-medium uppercase text-primary">assistant</p>
+                <span class="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {{
+                    chatModel === "mink-s"
+                      ? "Mink S"
+                      : chatModel === "mink"
+                        ? "Mink"
+                        : chatModel === "agent:agy" && chatAgyModel
+                          ? `AGY · ${chatAgyModel}`
+                          : chatModel.replace(/^agent:/, "").toUpperCase()
+                  }}
+                </span>
                 <span v-if="sending" class="relative flex h-2 w-2">
                   <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75"></span>
                   <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>

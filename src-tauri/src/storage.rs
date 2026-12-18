@@ -29,6 +29,8 @@ pub struct ChatMessage {
     pub role: String,
     pub content: String,
     pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +165,8 @@ impl StorageState {
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
+        let _ = conn.execute("ALTER TABLE messages ADD COLUMN model TEXT", []);
+
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -195,14 +199,24 @@ impl StorageState {
         role: &str,
         content: &str,
     ) -> Result<(), String> {
+        self.append_message_with_model(session_id, role, content, None)
+    }
+
+    pub fn append_message_with_model(
+        &self,
+        session_id: &str,
+        role: &str,
+        content: &str,
+        model: Option<&str>,
+    ) -> Result<(), String> {
         let conn = self
             .conn
             .lock()
             .map_err(|_| "Storage lock poisoned".to_string())?;
         conn.execute(
-            "INSERT INTO messages (session_id, role, content, created_at)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![session_id, role, content, now_epoch_secs()],
+            "INSERT INTO messages (session_id, role, content, created_at, model)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![session_id, role, content, now_epoch_secs(), model],
         )
         .map_err(|e| format!("Failed to insert message: {e}"))?;
         Ok(())
@@ -308,7 +322,7 @@ impl StorageState {
             .map_err(|_| "Storage lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, session_id, role, content, created_at
+                "SELECT id, session_id, role, content, created_at, model
                  FROM messages WHERE session_id = ?1 ORDER BY id ASC",
             )
             .map_err(|e| format!("Query error: {e}"))?;
@@ -321,6 +335,7 @@ impl StorageState {
                     role: row.get(2)?,
                     content: row.get(3)?,
                     created_at: row.get(4)?,
+                    model: row.get(5)?,
                 })
             })
             .map_err(|e| format!("Query map error: {e}"))?;

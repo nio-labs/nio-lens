@@ -434,6 +434,33 @@ async fn download_model(
     Ok(path.to_string_lossy().into_owned())
 }
 
+fn format_model_label(active_model: &str, agent_model: Option<&str>) -> String {
+    match active_model {
+        "mink-s" => "Mink S".to_string(),
+        "mink" => "Mink".to_string(),
+        _ => {
+            if let Some(agent_id) = active_model.strip_prefix("agent:") {
+                let agent_label = match agent_id {
+                    "agy" => "AGY",
+                    "claude" => "Claude",
+                    "codex" => "Codex",
+                    "gemini" => "Gemini",
+                    "nio" => "Nio",
+                    other => other,
+                };
+                if agent_id == "agy"
+                    && let Some(sub) = agent_model.map(str::trim).filter(|s| !s.is_empty())
+                {
+                    return format!("{agent_label} · {sub}");
+                }
+                agent_label.to_string()
+            } else {
+                active_model.to_string()
+            }
+        }
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn ask_selection(
@@ -543,8 +570,9 @@ async fn ask_selection(
         &ocr_text,
         thumb_url.as_deref(),
     )?;
+    let model_label = format_model_label(&selected_model, effective_agent_model.as_deref());
     storage.append_message(&session_id, "user", &prompt)?;
-    storage.append_message(&session_id, "assistant", &answer)?;
+    storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label))?;
 
     let _ = app.emit("niolens://sessions-updated", ());
 
@@ -837,8 +865,9 @@ async fn send_chat_message(
 
         nioxs::chat_stream(&app, &request_id, &active_model, outgoing).await?
     };
+    let model_label = format_model_label(&active_model, effective_agent_model.as_deref());
     storage.append_message(&session_id, "user", &prompt)?;
-    storage.append_message(&session_id, "assistant", &answer)?;
+    storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label))?;
     if had_no_history && session.title == "New Chat" {
         let new_title: String = prompt.trim().chars().take(48).collect();
         if !new_title.is_empty() {
@@ -1112,8 +1141,9 @@ async fn run_watch_tick(app: &AppHandle) {
         .create_session(&session_id, &title, &cfg.model, &ocr_text, thumb.as_deref())
         .is_ok()
     {
+        let model_label = format_model_label(&cfg.model, cfg.agent_model.as_deref());
         let _ = storage.append_message(&session_id, "user", &prompt);
-        let _ = storage.append_message(&session_id, "assistant", &answer);
+        let _ = storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label));
         let _ = app.emit("niolens://sessions-updated", ());
         let _ = app.emit(
             "niolens://watch-alert",
