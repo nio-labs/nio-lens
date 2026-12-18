@@ -383,7 +383,7 @@ async function handleNewChat() {
   notice.value = null;
   try {
     const created = await invoke<SessionSummary>("create_casual_session", {
-      model: chatModel.value || null,
+      model: status.value?.settings.defaultModel || null,
     });
     if (!sessions.value.some((s) => s.id === created.id)) {
       sessions.value = [created, ...sessions.value];
@@ -624,6 +624,8 @@ async function handleSaveSettings() {
       settings: cleaned,
     });
     settingsForm.value = saved;
+    chatModel.value = saved.defaultModel;
+    chatAgyModel.value = saved.agyModel ?? "";
     await refreshAll();
     notice.value = "Settings saved";
   } catch (err) {
