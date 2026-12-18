@@ -70,6 +70,8 @@ pub struct LensSettings {
     pub presets: Vec<OverlayPreset>,
     #[serde(default)]
     pub auto_pin_watch: bool,
+    #[serde(default)]
+    pub hf_endpoint: Option<String>,
 }
 
 impl Default for LensSettings {
@@ -81,6 +83,7 @@ impl Default for LensSettings {
             idle_unload_minutes: 5,
             presets: default_presets(),
             auto_pin_watch: false,
+            hf_endpoint: None,
         }
     }
 }
@@ -419,6 +422,13 @@ impl StorageState {
                 "auto_pin_watch" => {
                     settings.auto_pin_watch = row.1 == "true";
                 }
+                "hf_endpoint" => {
+                    settings.hf_endpoint = if row.1.trim().is_empty() {
+                        None
+                    } else {
+                        Some(row.1)
+                    };
+                }
                 _ => {}
             }
         }
@@ -448,6 +458,10 @@ impl StorageState {
                 } else {
                     "false".to_string()
                 },
+            ),
+            (
+                "hf_endpoint",
+                settings.hf_endpoint.clone().unwrap_or_default(),
             ),
         ];
         for (k, v) in pairs {
@@ -510,6 +524,7 @@ mod tests {
                 prompt: "Review this code snippet.".to_string(),
             }],
             auto_pin_watch: true,
+            hf_endpoint: Some("https://mirror.example.com".to_string()),
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
@@ -520,6 +535,10 @@ mod tests {
         assert_eq!(loaded.presets.len(), 1);
         assert_eq!(loaded.presets[0].label, "Code Review");
         assert!(loaded.auto_pin_watch);
+        assert_eq!(
+            loaded.hf_endpoint.as_deref(),
+            Some("https://mirror.example.com")
+        );
 
         db.delete_session("s1").expect("delete session");
         assert!(db.list_sessions(10).expect("list after delete").is_empty());

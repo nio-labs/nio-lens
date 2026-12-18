@@ -48,6 +48,7 @@ interface LensSettings {
   idleUnloadMinutes: number;
   presets: OverlayPreset[];
   autoPinWatch: boolean;
+  hfEndpoint: string | null;
 }
 
 interface AgyModelOption {
@@ -197,6 +198,7 @@ const settingsForm = ref<LensSettings>({
   idleUnloadMinutes: 5,
   presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
   autoPinWatch: false,
+  hfEndpoint: null,
 });
 const notice = ref<string | null>(null);
 
@@ -1058,6 +1060,17 @@ onUnmounted(() => {
               type="number"
               min="1"
               max="60"
+              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-xs font-medium">Model Mirror (<code class="font-mono">HF_ENDPOINT</code>)</label>
+            <input
+              :value="settingsForm.hfEndpoint ?? ''"
+              @input="settingsForm.hfEndpoint = ($event.target as HTMLInputElement).value.trim() || null"
+              type="url"
+              placeholder="https://huggingface.co (or custom mirror / local URL)"
               class="w-full rounded-md border bg-background px-3 py-2 text-xs"
             />
           </div>

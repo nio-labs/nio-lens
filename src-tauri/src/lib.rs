@@ -409,14 +409,23 @@ async fn ocr_selection(
 }
 
 #[tauri::command]
-async fn download_mink_s(app: AppHandle) -> Result<String, String> {
-    let path = nioxs::download_model(&app, "mink-s").await?;
+async fn download_mink_s(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+) -> Result<String, String> {
+    let endpoint = storage.get_settings().ok().and_then(|s| s.hf_endpoint);
+    let path = nioxs::download_model(&app, "mink-s", endpoint.as_deref()).await?;
     Ok(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
-async fn download_model(app: AppHandle, model_id: String) -> Result<String, String> {
-    let path = nioxs::download_model(&app, &model_id).await?;
+async fn download_model(
+    app: AppHandle,
+    storage: State<'_, StorageState>,
+    model_id: String,
+) -> Result<String, String> {
+    let endpoint = storage.get_settings().ok().and_then(|s| s.hf_endpoint);
+    let path = nioxs::download_model(&app, &model_id, endpoint.as_deref()).await?;
     Ok(path.to_string_lossy().into_owned())
 }
 

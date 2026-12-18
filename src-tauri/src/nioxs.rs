@@ -10,28 +10,38 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
 
+pub const DEFAULT_HF_ENDPOINT: &str = "https://huggingface.co";
+pub const HF_MODEL_REPO: &str = "monynith/nio-xs-models";
+
 pub const MINK_S_FILENAME: &str = "mink-s-reflex-0.5b-iq3_xxs.gguf";
-pub const MINK_S_URL: &str =
-    "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-s-reflex-0.5b-iq3_xxs.gguf";
-
 pub const MINK_SCOUT_FILENAME: &str = "mink-scout-0.5b-q4_k_m.gguf";
-pub const MINK_SCOUT_URL: &str =
-    "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-scout-0.5b-q4_k_m.gguf";
-
 pub const MINK_BUILDER_FILENAME: &str = "mink-builder-1.5b-q4_k_m.gguf";
-pub const MINK_BUILDER_URL: &str =
-    "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-builder-1.5b-q4_k_m.gguf";
 
-const MINK_LORAS: &[(&str, &str)] = &[
-    (
-        "mink-lora-python-async.gguf",
-        "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-lora-python-async.gguf",
-    ),
-    (
-        "mink-lora-rust.gguf",
-        "https://huggingface.co/monynith/nio-xs-models/resolve/main/mink-lora-rust.gguf",
-    ),
-];
+const MINK_LORAS: &[&str] = &["mink-lora-python-async.gguf", "mink-lora-rust.gguf"];
+
+/// Resolves the HuggingFace endpoint from explicit override, `HF_ENDPOINT` env var, or default.
+pub fn resolve_hf_endpoint(override_url: Option<&str>) -> String {
+    let raw = override_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            std::env::var("HF_ENDPOINT")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| DEFAULT_HF_ENDPOINT.to_string());
+    raw.trim_end_matches('/').to_string()
+}
+
+fn hf_model_url(endpoint: &str, filename: &str) -> String {
+    format!(
+        "{}/{}/resolve/main/{filename}",
+        endpoint.trim_end_matches('/'),
+        HF_MODEL_REPO
+    )
+}
 
 pub const NIOXS_GATEWAY_URL: &str = "http://127.0.0.1:7460/v1/chat/completions";
 pub const NIOXS_ADDR: &str = "127.0.0.1:7460";
@@ -232,20 +242,32 @@ pub fn model_cache_stats() -> CacheStats {
     }
 }
 
-fn artifact_list_for_model(model_id: &str) -> Result<Vec<(PathBuf, &'static str)>, String> {
+fn artifact_list_for_model(
+    model_id: &str,
+    endpoint: &str,
+) -> Result<Vec<(PathBuf, String)>, String> {
     let dir = shared_models_dir();
     let loras_dir = dir.join("mink_loras");
     let mut artifacts = match model_id {
-        "mink-s" => vec![(dir.join(MINK_S_FILENAME), MINK_S_URL)],
+        "mink-s" => vec![(
+            dir.join(MINK_S_FILENAME),
+            hf_model_url(endpoint, MINK_S_FILENAME),
+        )],
         "mink" => vec![
-            (dir.join(MINK_SCOUT_FILENAME), MINK_SCOUT_URL),
-            (dir.join(MINK_BUILDER_FILENAME), MINK_BUILDER_URL),
+            (
+                dir.join(MINK_SCOUT_FILENAME),
+                hf_model_url(endpoint, MINK_SCOUT_FILENAME),
+            ),
+            (
+                dir.join(MINK_BUILDER_FILENAME),
+                hf_model_url(endpoint, MINK_BUILDER_FILENAME),
+            ),
         ],
         other => return Err(format!("Unsupported model id: {other}")),
     };
 
-    for (lora_file, lora_url) in MINK_LORAS {
-        artifacts.push((loras_dir.join(lora_file), *lora_url));
+    for lora_file in MINK_LORAS {
+        artifacts.push((loras_dir.join(lora_file), hf_model_url(endpoint, lora_file)));
     }
 
     Ok(artifacts)
@@ -328,8 +350,13 @@ async fn download_single_artifact(
 }
 
 /// Downloads `mink-s` or `mink` (Scout + Builder) along with `mink_loras` into `~/.nioxs/models`.
-pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
-    let artifacts = artifact_list_for_model(model_id)?;
+pub async fn download_model(
+    app: &AppHandle,
+    model_id: &str,
+    hf_endpoint_override: Option<&str>,
+) -> Result<PathBuf, String> {
+    let endpoint = resolve_hf_endpoint(hf_endpoint_override);
+    let artifacts = artifact_list_for_model(model_id, &endpoint)?;
     let client = reqwest::Client::builder()
         .user_agent(concat!("nio-lens/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -487,9 +514,24 @@ mod tests {
 
     #[test]
     fn mink_downloads_both_pods_and_loras() {
-        let mink_s = artifact_list_for_model("mink-s").expect("mink-s artifacts");
+        let mink_s =
+            artifact_list_for_model("mink-s", DEFAULT_HF_ENDPOINT).expect("mink-s artifacts");
         assert_eq!(mink_s.len(), 3);
-        let mink = artifact_list_for_model("mink").expect("mink artifacts");
+        let mink =
+            artifact_list_for_model("mink", "https://mirror.local/").expect("mink artifacts");
         assert_eq!(mink.len(), 4);
+        assert!(
+            mink[0]
+                .1
+                .starts_with("https://mirror.local/monynith/nio-xs-models/")
+        );
+    }
+
+    #[test]
+    fn resolves_hf_endpoint_override() {
+        assert_eq!(
+            resolve_hf_endpoint(Some("http://127.0.0.1:8080/")),
+            "http://127.0.0.1:8080"
+        );
     }
 }
