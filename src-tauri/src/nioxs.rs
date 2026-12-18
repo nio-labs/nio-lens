@@ -81,7 +81,85 @@ fn find_nioxs_binary() -> Option<PathBuf> {
     .find(|p| p.is_file())
 }
 
-/// Ensures the local `nioxs` gateway is listening on `127.0.0.1:7460`, auto-spawning if installed.
+pub fn nioxs_release_asset_name(os: &str, arch: &str) -> Result<&'static str, String> {
+    match (os, arch) {
+        ("linux", "x86_64") => Ok("nioxs-linux-amd64"),
+        ("linux", "aarch64") => Ok("nioxs-linux-arm64"),
+        ("macos", "x86_64") => Ok("nioxs-darwin-amd64"),
+        ("macos", "aarch64") => Ok("nioxs-darwin-arm64"),
+        ("windows", "x86_64") => Ok("nioxs-windows-amd64.exe"),
+        ("windows", "aarch64") => Ok("nioxs-windows-arm64.exe"),
+        _ => Err(format!(
+            "Unsupported platform for auto-installing nioxs: {os}/{arch}"
+        )),
+    }
+}
+
+fn nioxs_install_path() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let bin_name = if cfg!(windows) { "nioxs.exe" } else { "nioxs" };
+    home.join(".nioxs").join("bin").join(bin_name)
+}
+
+/// Ensures `nioxs` is installed locally, downloading the latest release binary if missing.
+pub async fn ensure_nioxs_installed() -> Result<PathBuf, String> {
+    if let Some(existing) = find_nioxs_binary() {
+        return Ok(existing);
+    }
+
+    let asset = nioxs_release_asset_name(std::env::consts::OS, std::env::consts::ARCH)?;
+    let url = format!("https://github.com/nio-labs/nio-xs/releases/latest/download/{asset}");
+    let dest = nioxs_install_path();
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("nio-lens/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to download `nioxs` from {url}: {e:#}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Failed to download `nioxs`: HTTP {}",
+            resp.status()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Failed to read `nioxs` binary: {e}"))?;
+    let tmp = dest.with_extension("part");
+    tokio::fs::write(&tmp, &bytes)
+        .await
+        .map_err(|e| format!("Failed to write `nioxs`: {e}"))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&tmp, perms)
+            .map_err(|e| format!("Failed to chmod `nioxs`: {e}"))?;
+    }
+
+    tokio::fs::rename(&tmp, &dest)
+        .await
+        .map_err(|e| format!("Failed to finalize `nioxs`: {e}"))?;
+
+    Ok(dest)
+}
+
+/// Ensures the local `nioxs` gateway is listening on `127.0.0.1:7460`, auto-installing and auto-spawning if needed.
 pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), String> {
     managed.last_used_ms.store(now_ms(), Ordering::Relaxed);
 
@@ -89,12 +167,7 @@ pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), Str
         return Ok(());
     }
 
-    let Some(bin) = find_nioxs_binary() else {
-        return Err(
-            "Could not reach local NioXS gateway (127.0.0.1:7460) and `nioxs` was not found on PATH."
-                .to_string(),
-        );
-    };
+    let bin = ensure_nioxs_installed().await?;
 
     {
         let mut guard = managed
@@ -355,6 +428,7 @@ pub async fn download_model(
     model_id: &str,
     hf_endpoint_override: Option<&str>,
 ) -> Result<PathBuf, String> {
+    let _ = ensure_nioxs_installed().await?;
     let endpoint = resolve_hf_endpoint(hf_endpoint_override);
     let artifacts = artifact_list_for_model(model_id, &endpoint)?;
     let client = reqwest::Client::builder()
@@ -533,5 +607,22 @@ mod tests {
             resolve_hf_endpoint(Some("http://127.0.0.1:8080/")),
             "http://127.0.0.1:8080"
         );
+    }
+
+    #[test]
+    fn resolves_nioxs_release_assets() {
+        assert_eq!(
+            nioxs_release_asset_name("linux", "x86_64").unwrap(),
+            "nioxs-linux-amd64"
+        );
+        assert_eq!(
+            nioxs_release_asset_name("macos", "aarch64").unwrap(),
+            "nioxs-darwin-arm64"
+        );
+        assert_eq!(
+            nioxs_release_asset_name("windows", "x86_64").unwrap(),
+            "nioxs-windows-amd64.exe"
+        );
+        assert!(nioxs_release_asset_name("plan9", "x86_64").is_err());
     }
 }
