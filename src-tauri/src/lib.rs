@@ -621,6 +621,7 @@ async fn ask_selection(
                 role: "user".to_string(),
                 content: user_content,
             }],
+            settings.stream_timeout_secs,
         )
         .await
     };
@@ -960,7 +961,14 @@ async fn send_chat_message(
             content: prompt.clone(),
         });
 
-        nioxs::chat_stream(&app, &request_id, &active_model, outgoing).await?
+        nioxs::chat_stream(
+            &app,
+            &request_id,
+            &active_model,
+            outgoing,
+            settings.stream_timeout_secs,
+        )
+        .await?
     };
     let model_label = format_model_label(&active_model, effective_agent_model.as_deref());
     storage.append_message(&session_id, "user", &prompt)?;
@@ -1207,6 +1215,11 @@ async fn run_watch_tick(app: &AppHandle) {
         if nioxs::ensure_nioxs_running(&managed).await.is_err() {
             return;
         }
+        let timeout_secs = app
+            .state::<StorageState>()
+            .get_settings()
+            .map(|s| s.stream_timeout_secs)
+            .unwrap_or(120);
         nioxs::chat_stream(
             app,
             &request_id,
@@ -1215,6 +1228,7 @@ async fn run_watch_tick(app: &AppHandle) {
                 role: "user".to_string(),
                 content: format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\n{prompt}"),
             }],
+            timeout_secs,
         )
         .await
     };

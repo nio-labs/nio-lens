@@ -56,6 +56,7 @@ interface LensSettings {
   presets: OverlayPreset[];
   autoPinWatch: boolean;
   hfEndpoint: string | null;
+  streamTimeoutSecs: number;
 }
 
 interface AgyModelOption {
@@ -223,6 +224,7 @@ const settingsForm = ref<LensSettings>({
   presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
   autoPinWatch: false,
   hfEndpoint: null,
+  streamTimeoutSecs: 120,
 });
 const notice = ref<string | null>(null);
 
@@ -1389,6 +1391,17 @@ onUnmounted(() => {
               type="number"
               min="1"
               max="60"
+              class="w-full rounded-md border bg-background px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-xs font-medium">Stream Read Timeout (seconds)</label>
+            <input
+              v-model.number="settingsForm.streamTimeoutSecs"
+              type="number"
+              min="30"
+              max="600"
               class="w-full rounded-md border bg-background px-3 py-2 text-xs"
             />
           </div>

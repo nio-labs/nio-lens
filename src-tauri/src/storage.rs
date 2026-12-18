@@ -74,6 +74,12 @@ pub struct LensSettings {
     pub auto_pin_watch: bool,
     #[serde(default)]
     pub hf_endpoint: Option<String>,
+    #[serde(default = "default_stream_timeout_secs")]
+    pub stream_timeout_secs: u32,
+}
+
+fn default_stream_timeout_secs() -> u32 {
+    120
 }
 
 impl Default for LensSettings {
@@ -86,6 +92,7 @@ impl Default for LensSettings {
             presets: default_presets(),
             auto_pin_watch: false,
             hf_endpoint: None,
+            stream_timeout_secs: default_stream_timeout_secs(),
         }
     }
 }
@@ -470,6 +477,11 @@ impl StorageState {
                         Some(row.1)
                     };
                 }
+                "stream_timeout_secs" => {
+                    if let Ok(secs) = row.1.parse::<u32>() {
+                        settings.stream_timeout_secs = secs.clamp(30, 600);
+                    }
+                }
                 _ => {}
             }
         }
@@ -503,6 +515,10 @@ impl StorageState {
             (
                 "hf_endpoint",
                 settings.hf_endpoint.clone().unwrap_or_default(),
+            ),
+            (
+                "stream_timeout_secs",
+                settings.stream_timeout_secs.clamp(30, 600).to_string(),
             ),
         ];
         for (k, v) in pairs {
@@ -566,6 +582,7 @@ mod tests {
             }],
             auto_pin_watch: true,
             hf_endpoint: Some("https://mirror.example.com".to_string()),
+            stream_timeout_secs: 180,
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
@@ -573,6 +590,7 @@ mod tests {
         assert_eq!(loaded.default_model, "mink");
         assert_eq!(loaded.agy_model.as_deref(), Some("gemini-4-neon-medium"));
         assert_eq!(loaded.idle_unload_minutes, 10);
+        assert_eq!(loaded.stream_timeout_secs, 180);
         assert_eq!(loaded.presets.len(), 1);
         assert_eq!(loaded.presets[0].label, "Code Review");
         assert!(loaded.auto_pin_watch);

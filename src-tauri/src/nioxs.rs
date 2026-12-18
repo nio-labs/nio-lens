@@ -513,6 +513,7 @@ pub async fn chat_stream(
     request_id: &str,
     model: &str,
     messages: Vec<OutgoingMessage>,
+    timeout_secs: u32,
 ) -> Result<String, String> {
     let effective_model = if model == "mink" { "mink" } else { "mink-s" };
     let system_prompt = if effective_model == "mink" {
@@ -537,7 +538,7 @@ pub async fn chat_stream(
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
-        .read_timeout(Duration::from_secs(120))
+        .read_timeout(Duration::from_secs(u64::from(timeout_secs.clamp(30, 600))))
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
     let resp = client
