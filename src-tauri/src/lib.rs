@@ -451,7 +451,7 @@ async fn ask_selection(
         let cropped = get_cropped_frame(&state, rect)?;
         (encode_png(&cropped)?, to_data_url(&cropped).ok())
     };
-    let ocr_text = ocr::extract_text_from_png(&png).await.unwrap_or_default();
+    let ocr_res = ocr::extract_text_from_png(&png).await;
     let settings = storage.get_settings()?;
 
     let selected_model = match model {
@@ -459,6 +459,11 @@ async fn ask_selection(
         _ => settings.default_model,
     };
     let effective_agent_model = agent_model.or(settings.agy_model);
+    let ocr_text = if selected_model.starts_with("agent:") {
+        ocr_res.unwrap_or_default()
+    } else {
+        ocr_res?
+    };
 
     let answer_res = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
         agents::run_agent_stream(
@@ -480,7 +485,9 @@ async fn ask_selection(
         }
         nioxs::ensure_nioxs_running(&managed_nioxs).await?;
         let user_content = if ocr_text.trim().is_empty() {
-            prompt.clone()
+            format!(
+                "[Note: No text was detected by local OCR in the selected screen region.]\n\nQuestion: {prompt}"
+            )
         } else {
             format!("Screen capture text (OCR):\n```\n{ocr_text}\n```\n\nQuestion: {prompt}")
         };

@@ -52,6 +52,18 @@ async function ensureExpandedSize() {
   await getCurrentWindow().setSize(new LogicalSize(440, 340)).catch(() => {});
 }
 
+async function copyOcrInstallCmd() {
+  try {
+    await navigator.clipboard.writeText("sudo apt update && sudo apt install -y tesseract-ocr");
+    copied.value = true;
+    setTimeout(() => {
+      copied.value = false;
+    }, 1500);
+  } catch {
+    // clipboard may be restricted in headless contexts
+  }
+}
+
 async function copyContent() {
   if (!content.value) return;
   try {
@@ -217,8 +229,18 @@ onUnmounted(() => {
         </div>
       </header>
       <main class="flex-1 overflow-y-auto px-3.5 py-2.5 text-xs leading-relaxed">
-        <div v-if="errorMsg" class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11px] text-rose-500 dark:text-rose-200">
-          {{ errorMsg }}
+        <div v-if="errorMsg" class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11px] text-rose-500 dark:text-rose-200 space-y-2">
+          <p>{{ errorMsg }}</p>
+          <button
+            v-if="errorMsg.includes('Local OCR unavailable')"
+            type="button"
+            @click="copyOcrInstallCmd"
+            class="inline-flex items-center gap-1 rounded bg-secondary px-2 py-1 text-[10px] font-medium text-foreground hover:bg-secondary/80"
+          >
+            <CheckIcon v-if="copied" class="h-3 w-3 text-primary" />
+            <DocumentDuplicateIcon v-else class="h-3 w-3" />
+            {{ copied ? "Copied install command" : "Copy install command (tesseract-ocr)" }}
+          </button>
         </div>
         <MarkdownMessage v-else-if="content" :content="content" />
         <p v-else class="text-muted-foreground">Waiting for answer…</p>
