@@ -537,7 +537,7 @@ pub async fn chat_stream(
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(45))
+        .read_timeout(Duration::from_secs(120))
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
     let resp = client
@@ -566,7 +566,15 @@ pub async fn chat_stream(
         if crate::is_request_cancelled(request_id) {
             break;
         }
-        let bytes = chunk.map_err(|e| format!("Stream read error: {e}"))?;
+        let bytes = match chunk {
+            Ok(b) => b,
+            Err(e) => {
+                if !full.trim().is_empty() {
+                    break;
+                }
+                return Err(format!("Stream read error: {e:#}"));
+            }
+        };
         buffer.push_str(&String::from_utf8_lossy(&bytes));
 
         while let Some(idx) = buffer.find('\n') {
