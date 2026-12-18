@@ -57,6 +57,7 @@ interface LensSettings {
   autoPinWatch: boolean;
   hfEndpoint: string | null;
   streamTimeoutSecs: number;
+  computeDevice: "auto" | "cpu" | "gpu";
 }
 
 interface AgyModelOption {
@@ -225,6 +226,7 @@ const settingsForm = ref<LensSettings>({
   autoPinWatch: false,
   hfEndpoint: null,
   streamTimeoutSecs: 120,
+  computeDevice: "auto",
 });
 const notice = ref<string | null>(null);
 
@@ -487,6 +489,20 @@ async function handleStartNioxs() {
     await invoke("start_nioxs");
     showModelModal.value = false;
     await refreshAll();
+  } catch (err) {
+    notice.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    startingNioxs.value = false;
+  }
+}
+
+async function handleRestartNioxs() {
+  startingNioxs.value = true;
+  notice.value = null;
+  try {
+    await invoke("restart_nioxs");
+    await refreshAll();
+    notice.value = `NioXS restarted (${settingsForm.value.computeDevice.toUpperCase()})`;
   } catch (err) {
     notice.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -1407,6 +1423,18 @@ onUnmounted(() => {
           </div>
 
           <div class="space-y-1">
+            <label class="text-xs font-medium">Hardware Compute Device (<code class="font-mono">NioXS</code>)</label>
+            <select
+              v-model="settingsForm.computeDevice"
+              class="w-full rounded-md border bg-background text-foreground px-3 py-2 text-xs"
+            >
+              <option value="auto" class="bg-background text-foreground">Auto (GPU if available, else CPU)</option>
+              <option value="gpu" class="bg-background text-foreground">GPU (--device gpu)</option>
+              <option value="cpu" class="bg-background text-foreground">CPU (--device cpu)</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
             <label class="text-xs font-medium">Model Mirror (<code class="font-mono">HF_ENDPOINT</code>)</label>
             <input
               :value="settingsForm.hfEndpoint ?? ''"
@@ -1586,6 +1614,15 @@ onUnmounted(() => {
               class="rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80 disabled:opacity-50"
             >
               {{ startingNioxs ? "Starting..." : "Start NioXS" }}
+            </button>
+            <button
+              v-else
+              type="button"
+              :disabled="startingNioxs"
+              @click="handleRestartNioxs"
+              class="rounded bg-secondary px-2.5 py-1 text-[11px] hover:bg-secondary/80 disabled:opacity-50"
+            >
+              {{ startingNioxs ? "Restarting..." : "Restart NioXS" }}
             </button>
             <button
               type="button"

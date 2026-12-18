@@ -163,7 +163,10 @@ pub async fn ensure_nioxs_installed() -> Result<PathBuf, String> {
 }
 
 /// Ensures the local `nioxs` gateway is listening on `127.0.0.1:7460`, auto-installing and auto-spawning if needed.
-pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), String> {
+pub async fn ensure_nioxs_running(
+    managed: &ManagedNioxsState,
+    compute_device: &str,
+) -> Result<(), String> {
     managed.last_used_ms.store(now_ms(), Ordering::Relaxed);
 
     if TcpStream::connect(NIOXS_ADDR).await.is_ok() {
@@ -171,6 +174,11 @@ pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), Str
     }
 
     let bin = ensure_nioxs_installed().await?;
+    let device_arg = match compute_device.trim().to_ascii_lowercase().as_str() {
+        "cpu" => "cpu",
+        "gpu" => "gpu",
+        _ => "auto",
+    };
 
     {
         let mut guard = managed
@@ -179,7 +187,7 @@ pub async fn ensure_nioxs_running(managed: &ManagedNioxsState) -> Result<(), Str
             .map_err(|_| "Managed NioXS lock poisoned".to_string())?;
         if guard.is_none() {
             let child = Command::new(&bin)
-                .args(["serve", "--port", "7460"])
+                .args(["serve", "--port", "7460", "--device", device_arg])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

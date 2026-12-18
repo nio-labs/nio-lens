@@ -76,10 +76,16 @@ pub struct LensSettings {
     pub hf_endpoint: Option<String>,
     #[serde(default = "default_stream_timeout_secs")]
     pub stream_timeout_secs: u32,
+    #[serde(default = "default_compute_device")]
+    pub compute_device: String,
 }
 
 fn default_stream_timeout_secs() -> u32 {
     120
+}
+
+fn default_compute_device() -> String {
+    "auto".to_string()
 }
 
 impl Default for LensSettings {
@@ -93,6 +99,7 @@ impl Default for LensSettings {
             auto_pin_watch: false,
             hf_endpoint: None,
             stream_timeout_secs: default_stream_timeout_secs(),
+            compute_device: default_compute_device(),
         }
     }
 }
@@ -482,6 +489,12 @@ impl StorageState {
                         settings.stream_timeout_secs = secs.clamp(30, 600);
                     }
                 }
+                "compute_device" => {
+                    let dev = row.1.trim().to_ascii_lowercase();
+                    if matches!(dev.as_str(), "auto" | "cpu" | "gpu") {
+                        settings.compute_device = dev;
+                    }
+                }
                 _ => {}
             }
         }
@@ -519,6 +532,14 @@ impl StorageState {
             (
                 "stream_timeout_secs",
                 settings.stream_timeout_secs.clamp(30, 600).to_string(),
+            ),
+            (
+                "compute_device",
+                match settings.compute_device.trim().to_ascii_lowercase().as_str() {
+                    "cpu" => "cpu".to_string(),
+                    "gpu" => "gpu".to_string(),
+                    _ => "auto".to_string(),
+                },
             ),
         ];
         for (k, v) in pairs {
@@ -583,6 +604,7 @@ mod tests {
             auto_pin_watch: true,
             hf_endpoint: Some("https://mirror.example.com".to_string()),
             stream_timeout_secs: 180,
+            compute_device: "gpu".to_string(),
         };
         db.save_settings(&updated).expect("save settings");
         let loaded = db.get_settings().expect("get settings");
@@ -591,6 +613,7 @@ mod tests {
         assert_eq!(loaded.agy_model.as_deref(), Some("gemini-4-neon-medium"));
         assert_eq!(loaded.idle_unload_minutes, 10);
         assert_eq!(loaded.stream_timeout_secs, 180);
+        assert_eq!(loaded.compute_device, "gpu");
         assert_eq!(loaded.presets.len(), 1);
         assert_eq!(loaded.presets[0].label, "Code Review");
         assert!(loaded.auto_pin_watch);

@@ -470,8 +470,29 @@ async fn ocr_selection(
 }
 
 #[tauri::command]
-async fn start_nioxs(managed_nioxs: State<'_, ManagedNioxsState>) -> Result<(), String> {
-    nioxs::ensure_nioxs_running(&managed_nioxs).await
+async fn start_nioxs(
+    storage: State<'_, StorageState>,
+    managed_nioxs: State<'_, ManagedNioxsState>,
+) -> Result<(), String> {
+    let device = storage
+        .get_settings()
+        .map(|s| s.compute_device)
+        .unwrap_or_else(|_| "auto".to_string());
+    nioxs::ensure_nioxs_running(&managed_nioxs, &device).await
+}
+
+#[tauri::command]
+async fn restart_nioxs(
+    storage: State<'_, StorageState>,
+    managed_nioxs: State<'_, ManagedNioxsState>,
+) -> Result<(), String> {
+    nioxs::stop_managed_nioxs(&managed_nioxs);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let device = storage
+        .get_settings()
+        .map(|s| s.compute_device)
+        .unwrap_or_else(|_| "auto".to_string());
+    nioxs::ensure_nioxs_running(&managed_nioxs, &device).await
 }
 
 #[tauri::command]
@@ -602,7 +623,7 @@ async fn ask_selection(
         if selected_model == "mink" && !nioxs::is_mink_ready() {
             return Err("Mink is not downloaded yet. Download Mink first.".to_string());
         }
-        nioxs::ensure_nioxs_running(&managed_nioxs).await?;
+        nioxs::ensure_nioxs_running(&managed_nioxs, &settings.compute_device).await?;
         let user_content = if ocr_text.trim().is_empty() {
             format!(
                 "[Captured image metadata: {visual_summary}. No text was detected by local OCR.]\n\nQuestion: {prompt}"
@@ -926,7 +947,7 @@ async fn send_chat_message(
         if active_model == "mink" && !nioxs::is_mink_ready() {
             return Err("Mink is not downloaded yet. Download Mink first.".to_string());
         }
-        nioxs::ensure_nioxs_running(&managed_nioxs).await?;
+        nioxs::ensure_nioxs_running(&managed_nioxs, &settings.compute_device).await?;
         let mut outgoing = Vec::with_capacity(history.len() + 2);
         let visual_summary = session
             .image_data_url
@@ -1212,7 +1233,15 @@ async fn run_watch_tick(app: &AppHandle) {
         .await
     } else {
         let managed = app.state::<ManagedNioxsState>();
-        if nioxs::ensure_nioxs_running(&managed).await.is_err() {
+        let device = app
+            .state::<StorageState>()
+            .get_settings()
+            .map(|s| s.compute_device)
+            .unwrap_or_else(|_| "auto".to_string());
+        if nioxs::ensure_nioxs_running(&managed, &device)
+            .await
+            .is_err()
+        {
             return;
         }
         let timeout_secs = app
@@ -1397,6 +1426,7 @@ pub fn run() {
             save_selection_image,
             ocr_selection,
             start_nioxs,
+            restart_nioxs,
             download_mink_s,
             download_model,
             ask_selection,
