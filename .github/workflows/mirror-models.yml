@@ -22,6 +22,10 @@ jobs:
           BASE="https://huggingface.co/monynith/nio-xs-models/resolve/main"
           echo "Fetching mink-s-reflex-0.5b-iq3_xxs.gguf..."
           curl -fL --retry 3 -o "artifacts/mink-s-reflex-0.5b-iq3_xxs.gguf" "$BASE/mink-s-reflex-0.5b-iq3_xxs.gguf"
+          echo "Fetching mink-scout-0.5b-q4_k_m.gguf..."
+          curl -fL --retry 3 -o "artifacts/mink-scout-0.5b-q4_k_m.gguf" "$BASE/mink-scout-0.5b-q4_k_m.gguf"
+          echo "Fetching mink-builder-1.5b-q4_k_m.gguf..."
+          curl -fL --retry 3 -o "artifacts/mink-builder-1.5b-q4_k_m.gguf" "$BASE/mink-builder-1.5b-q4_k_m.gguf"
           echo "Fetching orca-tokenizer.json..."
           curl -fL --retry 3 -o "artifacts/orca-tokenizer.json" "$BASE/orca-tokenizer.json"
           for file in \
