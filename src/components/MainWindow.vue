@@ -24,6 +24,11 @@ import {
   XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { useVoiceInput } from "../composables/useVoiceInput";
+import {
+  isCaretOnFirstLine,
+  isCaretOnLastLine,
+  stepPromptHistory,
+} from "../lib/promptHistory";
 import { currentTheme, toggleTheme } from "../lib/theme";
 import { formatFullTimestamp, formatMessageTime, formatRelativeTime } from "../lib/time";
 import MarkdownMessage from "./MarkdownMessage.vue";
@@ -143,6 +148,8 @@ const sidebarSearch = ref("");
 const messageSearch = ref("");
 
 const followUpPrompt = ref("");
+const historyIdx = ref(-1);
+const draftPrompt = ref("");
 const chatScrollRef = ref<HTMLElement | null>(null);
 const composerRef = ref<HTMLTextAreaElement | null>(null);
 const chatModel = ref<string>("mink-s");
@@ -220,6 +227,13 @@ let unlistenWatchStatus: UnlistenFn | null = null;
 
 const activeSession = computed(
   () => sessions.value.find((s) => s.id === activeSessionId.value) ?? null
+);
+
+const userPromptHistory = computed(() =>
+  messages.value
+    .filter((m) => m.role === "user")
+    .map((m) => m.content)
+    .reverse()
 );
 
 const filteredMessages = computed(() => {
@@ -307,6 +321,8 @@ watch(
 async function selectSession(id: string) {
   activeSessionId.value = id;
   activeTab.value = "chat";
+  historyIdx.value = -1;
+  draftPrompt.value = "";
   const session = sessions.value.find((s) => s.id === id);
   if (session) {
     chatModel.value = session.model || "mink-s";
@@ -339,6 +355,8 @@ async function handleNewChat() {
     }
     activeSessionId.value = created.id;
     messages.value = [];
+    historyIdx.value = -1;
+    draftPrompt.value = "";
     chatModel.value = created.model;
     activeTab.value = "chat";
     await nextTick();
@@ -402,6 +420,8 @@ async function handleSendFollowUp() {
   sending.value = true;
   streamingAnswer.value = "";
   followUpPrompt.value = "";
+  historyIdx.value = -1;
+  draftPrompt.value = "";
 
   messages.value.push({
     id: Date.now(),
@@ -469,6 +489,36 @@ async function handleToggleWatchErrorsOnly() {
   if (!watchStatus.value) return;
   watchStatus.value = await invoke<WatchStatus>("set_watch_errors_only", {
     errorsOnly: !watchStatus.value.errorsOnly,
+  });
+}
+
+function handleComposerKeydown(e: KeyboardEvent) {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  const el = e.target as HTMLTextAreaElement | null;
+  const start = el?.selectionStart ?? 0;
+  const end = el?.selectionEnd ?? 0;
+  const text = followUpPrompt.value;
+  if (e.key === "ArrowUp" && !isCaretOnFirstLine(text, start, end)) return;
+  if (e.key === "ArrowDown" && !isCaretOnLastLine(text, start, end)) return;
+
+  const dir = e.key === "ArrowUp" ? "up" : "down";
+  const next = stepPromptHistory(
+    dir,
+    userPromptHistory.value,
+    historyIdx.value,
+    text,
+    draftPrompt.value
+  );
+  if (!next) return;
+  e.preventDefault();
+  historyIdx.value = next.nextIndex;
+  draftPrompt.value = next.nextDraft;
+  followUpPrompt.value = next.nextValue;
+  void nextTick(() => {
+    if (composerRef.value) {
+      const len = followUpPrompt.value.length;
+      composerRef.value.setSelectionRange(len, len);
+    }
   });
 }
 
@@ -950,10 +1000,11 @@ onUnmounted(() => {
                 rows="2"
                 :placeholder="
                   activeSession.imageDataUrl || activeSession.ocrText
-                    ? 'Ask a follow-up… (Enter to send, Shift+Enter for new line)'
-                    : 'Ask anything… (Enter to send, Shift+Enter for new line)'
+                    ? 'Ask a follow-up… (Enter to send, ↑/↓ history)'
+                    : 'Ask anything… (Enter to send, ↑/↓ history)'
                 "
                 @keydown.enter.exact.prevent="handleSendFollowUp"
+                @keydown="handleComposerKeydown"
                 class="w-full resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
               ></textarea>
               <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
