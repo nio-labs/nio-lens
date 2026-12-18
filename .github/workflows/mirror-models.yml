@@ -1,0 +1,45 @@
+name: mirror-models
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag for mirrored GGUF assets"
+        required: true
+        default: "models-v1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Mink S and LoRAs from HuggingFace
+        run: |
+          mkdir -p artifacts
+          BASE="https://huggingface.co/monynith/nio-xs-models/resolve/main"
+          for file in \
+            mink-s-reflex-0.5b-iq3_xxs.gguf \
+            mink-lora-python-async.gguf \
+            mink-lora-rust.gguf; do
+            echo "Fetching $file..."
+            curl -fL --retry 3 -o "artifacts/$file" "$BASE/$file"
+          done
+          ls -lh artifacts/
+
+      - name: Publish prerelease assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/*.gguf --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" artifacts/*.gguf \
+              --repo "${{ github.repository }}" \
+              --title "Mink S Model Mirror ($TAG)" \
+              --notes "Mirrored GGUF assets for testing Mink S." \
+              --prerelease
+          fi
