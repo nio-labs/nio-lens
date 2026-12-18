@@ -151,6 +151,7 @@ watch(toolbarRef, (el) => {
 const toolbarStyle = computed(() => {
   if (!box.value) return {};
   const margin = 12;
+  const bottomClearance = 160;
   const maxW = Math.max(240, window.innerWidth - margin * 2);
   const maxH = Math.max(160, window.innerHeight - margin * 2);
   const w = Math.min(toolbarSize.value.width || 440, maxW);
@@ -159,11 +160,11 @@ const toolbarStyle = computed(() => {
   const belowTop = box.value.y + box.value.height + 10;
   const aboveTop = box.value.y - h - 10;
   let top = belowTop;
-  if (belowTop + h > window.innerHeight - margin) {
+  if (belowTop + h > window.innerHeight - bottomClearance) {
     if (aboveTop >= margin) {
       top = aboveTop;
     } else {
-      top = Math.max(margin, window.innerHeight - h - margin);
+      top = Math.max(margin, window.innerHeight - h - bottomClearance);
     }
   }
   const left = Math.max(margin, Math.min(window.innerWidth - w - margin, box.value.x));
