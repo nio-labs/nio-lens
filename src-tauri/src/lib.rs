@@ -781,14 +781,21 @@ async fn send_chat_message(
             transcript.push_str(&format!("{}: {}\n\n", msg.role, msg.content));
         }
         transcript.push_str(&format!("user: {prompt}"));
-        let session_png = session
-            .image_data_url
-            .as_deref()
-            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
-            .and_then(|b64| {
-                use base64::Engine as _;
+        let session_png = session.image_data_url.as_deref().and_then(|url| {
+            use base64::Engine as _;
+            if let Some(b64) = url.strip_prefix("data:image/png;base64,") {
                 base64::engine::general_purpose::STANDARD.decode(b64).ok()
-            });
+            } else if let Some(b64) = url
+                .strip_prefix("data:image/jpeg;base64,")
+                .or_else(|| url.strip_prefix("data:image/jpg;base64,"))
+            {
+                let jpeg = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+                let dyn_img = image::load_from_memory(&jpeg).ok()?;
+                encode_png(&dyn_img.to_rgba8()).ok()
+            } else {
+                None
+            }
+        });
         agents::run_agent_stream(
             &app,
             &request_id,
