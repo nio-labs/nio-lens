@@ -458,10 +458,15 @@ async function pullFreezeFrameIfMissing() {
 }
 
 onMounted(async () => {
+  document.documentElement.style.backgroundColor = "#09090b";
+  document.body.style.backgroundColor = "#09090b";
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("paste", handlePaste);
   window.addEventListener("focus", pullFreezeFrameIfMissing);
   await pullFreezeFrameIfMissing();
+  setTimeout(() => {
+    void pullFreezeFrameIfMissing();
+  }, 150);
   try {
     const [list, settings] = await Promise.all([
       invoke<AgentInfo[]>("list_agents"),
