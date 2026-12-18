@@ -111,6 +111,8 @@ interface ChatMessage {
   content: string;
   createdAt: number;
   model?: string | null;
+  durationMs?: number | null;
+  tokensPerSec?: number | null;
 }
 
 interface DownloadProgress {
@@ -278,6 +280,11 @@ watch(sidebarSearch, (val) => {
 const cacheMb = computed(() =>
   status.value ? (status.value.cache.totalBytes / (1024 * 1024)).toFixed(1) : "0.0"
 );
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -1183,6 +1190,13 @@ onUnmounted(() => {
                 </div>
               </div>
               <MarkdownMessage :content="msg.content" />
+              <div
+                v-if="msg.role === 'assistant' && msg.durationMs != null"
+                class="mt-2 pt-1.5 border-t border-border/50 flex items-center justify-end gap-2 text-[10px] text-muted-foreground/80"
+              >
+                <span>{{ formatDuration(msg.durationMs) }}</span>
+                <span v-if="msg.tokensPerSec != null">· {{ msg.tokensPerSec.toFixed(1) }} tok/s</span>
+              </div>
             </div>
 
             <div

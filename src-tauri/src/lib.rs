@@ -605,6 +605,8 @@ async fn ask_selection(
         ocr_res?
     };
 
+    let started = std::time::Instant::now();
+    let mut stream_tokens: Option<usize> = None;
     let answer_res = if let Some(agent_id) = selected_model.strip_prefix("agent:") {
         agents::run_agent_stream(
             &app,
@@ -645,8 +647,13 @@ async fn ask_selection(
             settings.stream_timeout_secs,
         )
         .await
+        .map(|out| {
+            stream_tokens = Some(out.token_count);
+            out.text
+        })
     };
 
+    let elapsed_ms = started.elapsed().as_millis() as i64;
     let answer = match answer_res {
         Ok(ans) => ans,
         Err(err) => {
@@ -687,8 +694,21 @@ async fn ask_selection(
         thumb_url.as_deref(),
     )?;
     let model_label = format_model_label(&selected_model, effective_agent_model.as_deref());
+    let est_tokens = stream_tokens.unwrap_or_else(|| (answer.chars().count() / 4).max(1));
+    let tok_per_sec = if elapsed_ms > 0 && !answer.is_empty() {
+        Some((est_tokens as f64) / (elapsed_ms as f64 / 1000.0))
+    } else {
+        None
+    };
     storage.append_message(&session_id, "user", &prompt)?;
-    storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label))?;
+    storage.append_message_with_meta(
+        &session_id,
+        "assistant",
+        &answer,
+        Some(&model_label),
+        Some(elapsed_ms),
+        tok_per_sec,
+    )?;
 
     let _ = app.emit("niolens://sessions-updated", ());
 
@@ -919,6 +939,8 @@ async fn send_chat_message(
 
     let active_model = model.unwrap_or(session.model);
     let effective_agent_model = agent_model.or(settings.agy_model);
+    let started = std::time::Instant::now();
+    let mut stream_tokens: Option<usize> = None;
     let answer = if let Some(agent_id) = active_model.strip_prefix("agent:") {
         let mut transcript = String::new();
         for msg in &history {
@@ -982,18 +1004,34 @@ async fn send_chat_message(
             content: prompt.clone(),
         });
 
-        nioxs::chat_stream(
+        let out = nioxs::chat_stream(
             &app,
             &request_id,
             &active_model,
             outgoing,
             settings.stream_timeout_secs,
         )
-        .await?
+        .await?;
+        stream_tokens = Some(out.token_count);
+        out.text
+    };
+    let elapsed_ms = started.elapsed().as_millis() as i64;
+    let est_tokens = stream_tokens.unwrap_or_else(|| (answer.chars().count() / 4).max(1));
+    let tok_per_sec = if elapsed_ms > 0 && !answer.is_empty() {
+        Some((est_tokens as f64) / (elapsed_ms as f64 / 1000.0))
+    } else {
+        None
     };
     let model_label = format_model_label(&active_model, effective_agent_model.as_deref());
     storage.append_message(&session_id, "user", &prompt)?;
-    storage.append_message_with_model(&session_id, "assistant", &answer, Some(&model_label))?;
+    storage.append_message_with_meta(
+        &session_id,
+        "assistant",
+        &answer,
+        Some(&model_label),
+        Some(elapsed_ms),
+        tok_per_sec,
+    )?;
     if had_no_history && session.title == "New Chat" {
         let new_title: String = prompt.trim().chars().take(48).collect();
         if !new_title.is_empty() {
@@ -1260,6 +1298,7 @@ async fn run_watch_tick(app: &AppHandle) {
             timeout_secs,
         )
         .await
+        .map(|out| out.text)
     };
 
     let Ok(answer) = answer_res else {

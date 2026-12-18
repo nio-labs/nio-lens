@@ -515,6 +515,12 @@ pub fn parse_sse_token(line: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+#[derive(Debug, Clone)]
+pub struct StreamOutput {
+    pub text: String,
+    pub token_count: usize,
+}
+
 /// Streams a multi-turn conversation to the local `nio-xs` gateway (`mink-s` or `mink`).
 pub async fn chat_stream(
     app: &AppHandle,
@@ -522,7 +528,7 @@ pub async fn chat_stream(
     model: &str,
     messages: Vec<OutgoingMessage>,
     timeout_secs: u32,
-) -> Result<String, String> {
+) -> Result<StreamOutput, String> {
     let effective_model = if model == "mink" { "mink" } else { "mink-s" };
     let system_prompt = if effective_model == "mink" {
         "You are Mink, the local AI assistant inside NioLens (by Nio Labs) with Web Scout. Give concise, accurate answers and use web search/fetch when live or general knowledge is needed."
@@ -568,6 +574,7 @@ pub async fn chat_stream(
     }
 
     let mut full = String::new();
+    let mut token_count = 0usize;
     let mut buffer = String::new();
     let mut stream = resp.bytes_stream();
 
@@ -591,6 +598,7 @@ pub async fn chat_stream(
             buffer.drain(..=idx);
             if let Some(token) = parse_sse_token(&line) {
                 full.push_str(&token);
+                token_count += 1;
                 let _ = app.emit(
                     "niolens://stream-token",
                     StreamToken {
@@ -612,7 +620,10 @@ pub async fn chat_stream(
         },
     );
 
-    Ok(full)
+    Ok(StreamOutput {
+        text: full,
+        token_count,
+    })
 }
 
 #[cfg(test)]

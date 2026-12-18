@@ -31,6 +31,10 @@ pub struct ChatMessage {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_per_sec: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +187,8 @@ impl StorageState {
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
         let _ = conn.execute("ALTER TABLE messages ADD COLUMN model TEXT", []);
+        let _ = conn.execute("ALTER TABLE messages ADD COLUMN duration_ms INTEGER", []);
+        let _ = conn.execute("ALTER TABLE messages ADD COLUMN tokens_per_sec REAL", []);
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -226,14 +232,34 @@ impl StorageState {
         content: &str,
         model: Option<&str>,
     ) -> Result<(), String> {
+        self.append_message_with_meta(session_id, role, content, model, None, None)
+    }
+
+    pub fn append_message_with_meta(
+        &self,
+        session_id: &str,
+        role: &str,
+        content: &str,
+        model: Option<&str>,
+        duration_ms: Option<i64>,
+        tokens_per_sec: Option<f64>,
+    ) -> Result<(), String> {
         let conn = self
             .conn
             .lock()
             .map_err(|_| "Storage lock poisoned".to_string())?;
         conn.execute(
-            "INSERT INTO messages (session_id, role, content, created_at, model)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![session_id, role, content, now_epoch_secs(), model],
+            "INSERT INTO messages (session_id, role, content, created_at, model, duration_ms, tokens_per_sec)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                session_id,
+                role,
+                content,
+                now_epoch_secs(),
+                model,
+                duration_ms,
+                tokens_per_sec
+            ],
         )
         .map_err(|e| format!("Failed to insert message: {e}"))?;
         Ok(())
@@ -339,7 +365,7 @@ impl StorageState {
             .map_err(|_| "Storage lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, session_id, role, content, created_at, model
+                "SELECT id, session_id, role, content, created_at, model, duration_ms, tokens_per_sec
                  FROM messages WHERE session_id = ?1 ORDER BY id ASC",
             )
             .map_err(|e| format!("Query error: {e}"))?;
@@ -353,6 +379,8 @@ impl StorageState {
                     content: row.get(3)?,
                     created_at: row.get(4)?,
                     model: row.get(5)?,
+                    duration_ms: row.get(6)?,
+                    tokens_per_sec: row.get(7)?,
                 })
             })
             .map_err(|e| format!("Query map error: {e}"))?;
