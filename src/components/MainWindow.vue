@@ -9,9 +9,11 @@ import {
   CameraIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
+  CheckIcon,
   ChevronDoubleLeftIcon,
   ChevronDoubleRightIcon,
   Cog6ToothIcon,
+  DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
   MagnifyingGlassIcon,
@@ -183,6 +185,7 @@ const inspectorOpen = ref(false);
 const inspectorVisuals = ref("");
 const copiedOcr = ref(false);
 const chatMenuOpen = ref(false);
+const copiedMsgId = ref<number | null>(null);
 const systemHealth = ref<SystemHealth | null>(null);
 const vacuumingDb = ref(false);
 const watchStatus = ref<WatchStatus | null>(null);
@@ -725,6 +728,18 @@ async function handleRetryMessage(filteredIdx: number) {
   await handleSendFollowUp();
 }
 
+async function handleCopyMessage(msgId: number, content: string) {
+  try {
+    await navigator.clipboard.writeText(content);
+    copiedMsgId.value = msgId;
+    setTimeout(() => {
+      if (copiedMsgId.value === msgId) copiedMsgId.value = null;
+    }, 1500);
+  } catch {
+    notice.value = "Clipboard unavailable";
+  }
+}
+
 async function handlePinMessage(content: string) {
   if (!content) return;
   await invoke("pin_card", {
@@ -1193,11 +1208,23 @@ onUnmounted(() => {
               </div>
               <MarkdownMessage :content="msg.content" />
               <div
-                v-if="msg.role === 'assistant' && msg.durationMs != null"
-                class="mt-2 pt-1.5 border-t border-border/50 flex items-center justify-end gap-2 text-[10px] text-muted-foreground/80"
+                v-if="msg.role === 'assistant'"
+                class="mt-2 pt-1.5 border-t border-border/50 flex items-center justify-between gap-2 text-[10px] text-muted-foreground/80"
               >
-                <span>{{ formatDuration(msg.durationMs) }}</span>
-                <span v-if="msg.tokensPerSec != null">· {{ msg.tokensPerSec.toFixed(1) }} tok/s</span>
+                <button
+                  type="button"
+                  title="Copy reply to clipboard"
+                  @click="handleCopyMessage(msg.id, msg.content)"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-secondary hover:text-foreground transition"
+                >
+                  <CheckIcon v-if="copiedMsgId === msg.id" class="h-3 w-3 text-primary" />
+                  <DocumentDuplicateIcon v-else class="h-3 w-3" />
+                  {{ copiedMsgId === msg.id ? "Copied" : "Copy" }}
+                </button>
+                <div v-if="msg.durationMs != null" class="flex items-center gap-1.5">
+                  <span>{{ formatDuration(msg.durationMs) }}</span>
+                  <span v-if="msg.tokensPerSec != null">· {{ msg.tokensPerSec.toFixed(1) }} tok/s</span>
+                </div>
               </div>
             </div>
 
