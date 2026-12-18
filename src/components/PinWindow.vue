@@ -92,6 +92,8 @@ async function closePin() {
 }
 
 onMounted(async () => {
+  document.documentElement.style.backgroundColor = "transparent";
+  document.body.style.backgroundColor = "transparent";
   unlistenPayload = await listen<PinPayload>("niolens://pin-payload", (event) => {
     title.value = event.payload.title || "NioLens";
     content.value = event.payload.content || "";
@@ -127,7 +129,7 @@ onUnmounted(() => {
       v-if="loading && !content && !errorMsg"
       data-tauri-drag-region
       @mousedown="startDrag"
-      class="flex h-full w-full cursor-move items-center justify-between gap-2.5 rounded-full border border-primary/45 bg-background/95 px-3.5 py-2 text-foreground select-none"
+      class="flex h-12 w-full cursor-move items-center justify-between gap-2.5 rounded-full border border-primary/50 bg-card px-3.5 py-2 text-foreground shadow-lg select-none"
     >
       <div data-tauri-drag-region class="flex min-w-0 items-center gap-2">
         <img src="/logo.svg" alt="NioLens" class="h-5 w-5 rounded shrink-0 pointer-events-none" />
