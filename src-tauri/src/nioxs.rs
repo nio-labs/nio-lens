@@ -516,9 +516,9 @@ pub async fn chat_stream(
 ) -> Result<String, String> {
     let effective_model = if model == "mink" { "mink" } else { "mink-s" };
     let system_prompt = if effective_model == "mink" {
-        "You are NioLens powered by Mink (with Web Scout). Give concise, accurate answers and use web search/fetch when live or general knowledge is needed."
+        "You are Mink, the local AI assistant inside NioLens (by Nio Labs) with Web Scout. Give concise, accurate answers and use web search/fetch when live or general knowledge is needed."
     } else {
-        "You are NioLens powered by Mink S. Give concise, accurate answers about the captured screen content."
+        "You are Mink, the local AI assistant inside NioLens (by Nio Labs). Give concise, accurate answers."
     };
 
     let mut payload_messages = Vec::with_capacity(messages.len() + 1);
