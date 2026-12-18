@@ -22,6 +22,8 @@ jobs:
           BASE="https://huggingface.co/monynith/nio-xs-models/resolve/main"
           echo "Fetching mink-s-reflex-0.5b-iq3_xxs.gguf..."
           curl -fL --retry 3 -o "artifacts/mink-s-reflex-0.5b-iq3_xxs.gguf" "$BASE/mink-s-reflex-0.5b-iq3_xxs.gguf"
+          echo "Fetching orca-tokenizer.json..."
+          curl -fL --retry 3 -o "artifacts/orca-tokenizer.json" "$BASE/orca-tokenizer.json"
           for file in \
             mink-lora-python-async.gguf \
             mink-lora-rust.gguf; do
@@ -38,9 +40,9 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/*.gguf --repo "${{ github.repository }}" --clobber
+            gh release upload "$TAG" artifacts/* --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" artifacts/*.gguf \
+            gh release create "$TAG" artifacts/* \
               --repo "${{ github.repository }}" \
               --title "Mink S Model Mirror ($TAG)" \
               --notes "Mirrored GGUF assets for testing Mink S." \

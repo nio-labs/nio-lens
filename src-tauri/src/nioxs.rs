@@ -14,6 +14,7 @@ pub const DEFAULT_HF_ENDPOINT: &str = "https://huggingface.co";
 pub const HF_MODEL_REPO: &str = "monynith/nio-xs-models";
 
 pub const MINK_S_FILENAME: &str = "mink-s-reflex-0.5b-iq3_xxs.gguf";
+pub const ORCA_TOKENIZER_FILENAME: &str = "orca-tokenizer.json";
 pub const MINK_SCOUT_FILENAME: &str = "mink-scout-0.5b-q4_k_m.gguf";
 pub const MINK_BUILDER_FILENAME: &str = "mink-builder-1.5b-q4_k_m.gguf";
 
@@ -329,10 +330,16 @@ fn artifact_list_for_model(
     let dir = shared_models_dir();
     let loras_dir = dir.join("mink_loras");
     let mut artifacts = match model_id {
-        "mink-s" => vec![(
-            dir.join(MINK_S_FILENAME),
-            hf_model_url(endpoint, MINK_S_FILENAME),
-        )],
+        "mink-s" => vec![
+            (
+                dir.join(MINK_S_FILENAME),
+                hf_model_url(endpoint, MINK_S_FILENAME),
+            ),
+            (
+                dir.join(ORCA_TOKENIZER_FILENAME),
+                hf_model_url(endpoint, ORCA_TOKENIZER_FILENAME),
+            ),
+        ],
         "mink" => vec![
             (
                 dir.join(MINK_SCOUT_FILENAME),
@@ -341,6 +348,10 @@ fn artifact_list_for_model(
             (
                 dir.join(MINK_BUILDER_FILENAME),
                 hf_model_url(endpoint, MINK_BUILDER_FILENAME),
+            ),
+            (
+                dir.join(ORCA_TOKENIZER_FILENAME),
+                hf_model_url(endpoint, ORCA_TOKENIZER_FILENAME),
             ),
         ],
         other => return Err(format!("Unsupported model id: {other}")),
@@ -442,7 +453,7 @@ pub async fn download_model(
         .user_agent(concat!("nio-lens/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
-    let primary_count = if model_id == "mink" { 2 } else { 1 };
+    let primary_count = if model_id == "mink" { 3 } else { 2 };
 
     for (idx, (target, url)) in artifacts.iter().enumerate() {
         let is_optional_lora = idx >= primary_count;
@@ -597,10 +608,10 @@ mod tests {
     fn mink_downloads_both_pods_and_loras() {
         let mink_s =
             artifact_list_for_model("mink-s", DEFAULT_HF_ENDPOINT).expect("mink-s artifacts");
-        assert_eq!(mink_s.len(), 3);
+        assert_eq!(mink_s.len(), 4);
         let mink =
             artifact_list_for_model("mink", "https://mirror.local/").expect("mink artifacts");
-        assert_eq!(mink.len(), 4);
+        assert_eq!(mink.len(), 5);
         assert!(
             mink[0]
                 .1
